@@ -105,6 +105,22 @@ class SplineTest {
     }
 
     @Test
+    @DisplayName("A loop through three points is a circle through them")
+    void loopThroughThreePointsIsCircle() {
+        double r = 10;
+        List<double[]> points = List.of(new double[]{r, 0, 0},
+                new double[]{r * Math.cos(2 * Math.PI / 3), 0, r * Math.sin(2 * Math.PI / 3)},
+                new double[]{r * Math.cos(4 * Math.PI / 3), 0, r * Math.sin(4 * Math.PI / 3)});
+        Path loop = Path.build(points, 0, 0, 0, true, Path.Normal.CONSISTENT, 0.25);
+        for (int i = 0; i < loop.size(); i++) {
+            double[] p = loop.point(i);
+            assertEquals(r, Math.sqrt(p[0] * p[0] + p[2] * p[2]), 0.05, "sample " + i + " off the circle");
+            assertEquals(0, p[1], 1e-9);
+        }
+        assertEquals(2 * Math.PI * r, loop.length(), 0.1, "a full circle");
+    }
+
+    @Test
     @DisplayName("Each section reads with its default settings and fills something")
     void sections() {
         for (String name : Sections.all().keySet()) {
