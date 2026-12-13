@@ -86,6 +86,7 @@ public final class Trowel implements TrowelApi {
     private SchematicLibrary library;
     private SchematicDownloads downloads;
     private PaletteEditor paletteEditor;
+    private AuditLog audit;
     private List<Listener> listeners = List.of();
 
     public Trowel(JavaPlugin plugin) {
@@ -111,6 +112,8 @@ public final class Trowel implements TrowelApi {
         settings = TrowelSettings.load(plugin);
         transforms = new BlockTransforms();
         air = Material.AIR.createBlockData();
+        audit = new AuditLog(plugin.getDataFolder().toPath().resolve("audit"), java.time.ZoneId.systemDefault(),
+                plugin.getLogger());
         engine = new Engine(this);
         items = new TrowelItems(this);
         hud = new Hud(this);
@@ -170,6 +173,9 @@ public final class Trowel implements TrowelApi {
         }
         if (engine != null) {
             engine.shutdown();
+        }
+        if (audit != null) {
+            audit.close();
         }
         listeners.forEach(HandlerList::unregisterAll);
         if (sweeper != null) {

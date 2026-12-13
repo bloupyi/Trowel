@@ -465,6 +465,7 @@ public final class Engine {
         record(session, run);
 
         int count = run.size();
+        trowel.audit().change(player, "edit", job.label(), job.stroke(), world, run.bounds(), count, cancelled);
         if (job.stroke() == null) {
             String done = job.label() + ": " + Progress.blocks(count) + (cancelled ? " (cancelled while placing)" : "");
             subtitle(player, done, cancelled ? NamedTextColor.GOLD : NamedTextColor.GREEN, 30);
@@ -719,6 +720,8 @@ public final class Engine {
                 to.removeLast();
             }
             Chat.info(player, label + ": ", batch.size() + " blocks");
+            trowel.audit().change(player, undo ? "undo" : "redo", batch.label(), batch.stroke(), world,
+                    Batch.bounds(blocks.isEmpty() ? params.keySet() : blocks.keySet()), batch.size(), progress.cancelled());
             Box bounds = Batch.bounds(blocks.isEmpty() ? params.keySet() : blocks.keySet());
             if (bounds != null) {
                 trowel.hud().flash(player, world, bounds);
@@ -888,6 +891,9 @@ public final class Engine {
             session.setRunning(null);
             session.getRedo().push(part);
             Chat.info(player, part.label + ": ", Progress.blocks(part.before.size()));
+            trowel.audit().change(player, "undo", part.label, null, world,
+                    Batch.bounds(blocks.isEmpty() ? part.paramsBefore.keySet() : blocks.keySet()),
+                    Math.max(part.before.size(), part.paramsBefore.size()), progress.cancelled());
             if (note != null) {
                 Chat.hint(player, note);
             }
