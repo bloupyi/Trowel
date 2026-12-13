@@ -11,7 +11,9 @@ import com.stackmc.trowel.engine.Clipboard;
 import com.stackmc.trowel.engine.Engine;
 import com.stackmc.trowel.engine.Generators;
 import com.stackmc.trowel.geom.Noise;
+import com.stackmc.trowel.geom.ConvexHull;
 import com.stackmc.trowel.geom.Polygon;
+import com.stackmc.trowel.geom.Region;
 import com.stackmc.trowel.geom.Relief;
 import com.stackmc.trowel.pattern.Palettes;
 import com.stackmc.trowel.engine.RegionOps;
@@ -270,15 +272,15 @@ public final class Commands {
         add("poly|polygon", SELECTION, "//poly [add [x y z] | undo | clear]",
                 "Polygon selection: gives its wand, or adds a point (at your feet), removes the last, clears.",
                 this::polygon, args("word:add|undo|clear"));
-        add("sel|desel", SELECTION, "//sel", "Clears the selection.", (p, a) -> {
-            trowel.session(p).clearSelection();
-            Chat.info(p, "Selection cleared.");
-        }, null);
+        add("convex|hull", SELECTION, "//convex [add [x y z] | undo | clear]",
+                "Convex selection: gives the polygon wand for it, or adds a point (at your feet), removes the last, clears.",
+                this::convex, args("word:add|undo|clear"));
+        add("sel|desel", SELECTION, "//sel [cuboid | poly | cyl [r] [h] | sphere [r] | convex]",
+                "Clears the selection, or changes its shape: cyl and sphere fit in the box, or at your feet with r.",
+                this::shape, args("word:cuboid|poly|cyl|sphere|convex", "n:5|10|20", "n:1|10|20"));
         add("size", SELECTION, "//size", "Size of the selection.", (p, a) -> {
             Box box = selection(p);
-            Polygon polygon = trowel.session(p).polygon(p.getWorld());
-            Chat.info(p, polygon == null ? "Selection: " : "Polygon of " + trowel.session(p).getPolygonPoints().size()
-                    + " points: ", box.size() + " (" + volume(p, box) + " blocks)");
+            Chat.info(p, trowel.session(p).describe(p.getWorld()) + ": ", box.size() + " (" + volume(p, box) + " blocks)");
             Chat.hint(p, "from " + box.minX() + " " + box.minY() + " " + box.minZ()
                     + " a " + box.maxX() + " " + box.maxY() + " " + box.maxZ());
             trowel.hud().showSelection(p);
@@ -680,7 +682,7 @@ public final class Commands {
 
     private void corner(Player player, Block block, boolean first) {
         Session session = trowel.session(player);
-        session.getPolygonPoints().clear();
+        session.resetShape();
         if (first) {
             session.setPos1(block.getLocation());
         } else {
@@ -718,7 +720,8 @@ public final class Commands {
             throw new IllegalArgumentException("The selection would vanish.");
         }
         trowel.session(player).select(world, result);
-        Chat.info(player, "Selection: ", result.size() + " (" + result.volume() + " blocks)");
+        Chat.info(player, trowel.session(player).describe(world) + ": ", result.size() + " ("
+                + volume(player, result) + " blocks)");
         trowel.hud().showSelection(player);
     }
 
@@ -999,7 +1002,7 @@ public final class Commands {
 
     private void copy(Player player, boolean cut) {
         Box box = selection(player);
-        Polygon polygon = trowel.session(player).polygon(player.getWorld());
+        Region shape = trowel.session(player).region(player.getWorld());
         if (box.volume() > trowel.settings().maxBlocks(player)) {
             throw new IllegalArgumentException("Selection too large: " + box.volume() + " blocks, the maximum is "
                     + trowel.settings().maxBlocks(player) + ".");
@@ -1007,7 +1010,7 @@ public final class Commands {
         World world = player.getWorld();
         Block origin = feet(player);
         trowel.engine().read(player, world, box, cut ? "Cut" : "Copy",
-                context -> Clipboard.copy(context, box, polygon, world.getUID(), origin.getX(), origin.getY(),
+                context -> Clipboard.copy(context, box, shape, world.getUID(), origin.getX(), origin.getY(),
                         origin.getZ()),
                 clipboard -> {
                     trowel.session(player).setClipboard(clipboard);
@@ -1018,7 +1021,7 @@ public final class Commands {
                     if (cut) {
                         org.bukkit.block.data.BlockData air = trowel.air();
                         trowel.engine().submit(player, Engine.Job.of("Cut", world, box,
-                                RegionOps.set(box, (x, y, z) -> air)).unprotected().clip(polygonMask(polygon)));
+                                RegionOps.set(box, (x, y, z) -> air)).unprotected().clip(regionMask(shape)));
                     }
                 });
     }
@@ -1211,30 +1214,100 @@ public final class Commands {
         trowel.engine().submit(player, Engine.Job.of(label, player.getWorld(), reads, compute).clip(clip));
     }
 
-    /** The operation writes away from the selection (smear, revolve): the polygon must not cut it. */
+    /** The operation writes away from the selection (smear, revolve): the selection shape must not cut it. */
     void unclip() {
         clip = null;
     }
 
-    static Mask polygonMask(Polygon polygon) {
-        return polygon == null ? null : (x, y, z, view) -> polygon.contains(x, z);
+    static Mask regionMask(Region region) {
+        return region == null ? null : (x, y, z, view) -> region.contains(x, y, z);
     }
 
-    /** Blocks in the selection: those of the polygon when it is one. */
+    /** Blocks in the selection: those of its shape when it is not a plain box. */
     long volume(Player player, Box box) {
-        Polygon polygon = trowel.session(player).polygon(player.getWorld());
-        if (polygon == null) {
-            return box.volume();
+        Region region = trowel.session(player).region(player.getWorld());
+        return region == null ? box.volume() : region.volume(box);
+    }
+
+    private void shape(Player player, String[] args) {
+        Session session = trowel.session(player);
+        World world = player.getWorld();
+        if (args.length == 0) {
+            session.clearSelection();
+            Chat.info(player, "Selection cleared.");
+            return;
         }
-        long count = 0;
-        for (int x = box.minX(); x <= box.maxX(); x++) {
-            for (int z = box.minZ(); z <= box.maxZ(); z++) {
-                if (polygon.contains(x, z)) {
-                    count++;
-                }
+        String kind = args[0].toLowerCase(Locale.ROOT);
+        switch (kind) {
+            case "cuboid", "box", "cube" -> session.resetShape();
+            case "poly", "polygon" -> {
+                polygon(player, new String[0]);
+                return;
             }
+            case "convex", "hull" -> {
+                session.setShape(Session.Shape.CONVEX);
+                give(player, trowel.items().polygonWand());
+                Chat.info(player, "Convex selection: right click adds a point with the polygon wand, left click "
+                        + "removes the last one, sneak + left click clears. Up to " + ConvexHull.MAX_POINTS
+                        + " points, the hull wraps them all.");
+                trowel.hud().showSelection(player);
+                return;
+            }
+            case "cyl", "cylinder", "sphere", "ellipsoid" -> {
+                boolean round = kind.equals("sphere") || kind.equals("ellipsoid");
+                if (args.length > 1) {
+                    int r = integer(args[1], 0, 512, "Radius");
+                    Block f = feet(player);
+                    int h = round ? 0 : args.length > 2 ? integer(args[2], 1, 4096, "Height") : 1;
+                    session.select(world, round ? Box.around(f.getX(), f.getY(), f.getZ(), r)
+                            : new Box(f.getX() - r, f.getY(), f.getZ() - r, f.getX() + r, f.getY() + h - 1, f.getZ() + r));
+                } else {
+                    selection(player);
+                }
+                session.setShape(round ? Session.Shape.SPHERE : Session.Shape.CYLINDER);
+            }
+            default -> throw new IllegalArgumentException(
+                    "Usage: //sel [cuboid | poly | cyl [radius] [height] | sphere [radius] | convex]");
         }
-        return count * box.height();
+        Box box = selection(player);
+        Chat.info(player, session.describe(world) + ": ", box.size() + " (" + volume(player, box) + " blocks)");
+        trowel.hud().showSelection(player);
+    }
+
+    private void convex(Player player, String[] args) {
+        Session session = trowel.session(player);
+        World world = player.getWorld();
+        String mode = args.length == 0 ? "wand" : args[0].toLowerCase(Locale.ROOT);
+        switch (mode) {
+            case "wand" -> {
+                shape(player, new String[]{"convex"});
+                return;
+            }
+            case "add" -> {
+                Block block = args.length >= 4
+                        ? world.getBlockAt(integer(args[1], -30_000_000, 30_000_000, "X"),
+                        integer(args[2], world.getMinHeight(), world.getMaxHeight() - 1, "Y"),
+                        integer(args[3], -30_000_000, 30_000_000, "Z"))
+                        : feet(player);
+                int count = session.addConvexPoint(block.getLocation());
+                Box box = selection(player);
+                Chat.info(player, "Convex point " + count + "/" + ConvexHull.MAX_POINTS + ": ",
+                        block.getX() + " " + block.getY() + " " + block.getZ()
+                                + "  (" + box.size() + ", " + volume(player, box) + " blocks)");
+            }
+            case "undo" -> {
+                int count = session.removeConvexPoint(world);
+                Chat.info(player, count == 0 ? "Last convex point removed: " : "Convex point removed, ",
+                        count == 0 ? "no selection left." : count + " left");
+            }
+            case "clear" -> {
+                session.clearSelection();
+                session.setShape(Session.Shape.CONVEX);
+                Chat.info(player, "Convex selection cleared.");
+            }
+            default -> throw new IllegalArgumentException("Usage: //convex [add [x y z] | undo | clear]");
+        }
+        trowel.hud().showSelection(player);
     }
 
     private void polygon(Player player, String[] args) {
@@ -1294,7 +1367,7 @@ public final class Commands {
      */
     Box region(Player player) {
         Box box = selection(player);
-        clip = polygonMask(trowel.session(player).polygon(player.getWorld()));
+        clip = regionMask(trowel.session(player).region(player.getWorld()));
         long max = (long) trowel.settings().maxBlocks(player) * 40L;
         if (box.volume() > max) {
             throw new IllegalArgumentException("Selection too large for an operation: " + box.volume()

@@ -3,7 +3,9 @@ package com.stackmc.trowel;
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.engine.Batch;
 import com.stackmc.trowel.engine.Clipboard;
+import com.stackmc.trowel.geom.ConvexHull;
 import com.stackmc.trowel.geom.Polygon;
+import com.stackmc.trowel.geom.Region;
 import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.Location;
@@ -42,6 +44,16 @@ public final class Session {
      * bounds; the polygon holds while the box keeps them horizontally (see {@link #polygon}).
      */
     private final java.util.List<Location> polygonPoints = new java.util.ArrayList<>();
+    /**
+     * What the selection box holds. {@code CYLINDER} and {@code SPHERE} are inscribed in the box,
+     * so they follow //expand and //shift; {@code CONVEX} is the hull of {@link #convexPoints}, held
+     * while the box keeps their bounds, like the polygon.
+     */
+    private Shape shape = Shape.CUBOID;
+    private final java.util.List<Location> convexPoints = new java.util.ArrayList<>();
+    @lombok.Getter(lombok.AccessLevel.NONE)
+    @lombok.Setter(lombok.AccessLevel.NONE)
+    private ConvexHull hull;
     /** Spline waypoints, in the order they were placed. */
     private final java.util.List<Location> points = new java.util.ArrayList<>();
     /** The frames of a loft: each is a loop of points. */
@@ -79,6 +91,8 @@ public final class Session {
      * {@code int} subtraction would overflow into negatives, making every click look like the
      * previous one just happened.</p>
      */
+    public enum Shape { CUBOID, CYLINDER, SPHERE, CONVEX }
+
     public static boolean recent(int last, int now, int window) {
         return (long) now - last < window;
     }
@@ -101,7 +115,123 @@ public final class Session {
     public void clearSelection() {
         pos1 = null;
         pos2 = null;
+        resetShape();
+    }
+
+    /** Back to a plain box: forgets the polygon, the convex points and the round shapes. */
+    public void resetShape() {
         polygonPoints.clear();
+        convexPoints.clear();
+        hull = null;
+        shape = Shape.CUBOID;
+    }
+
+    /** Makes the selection box a cylinder or a sphere inscribed in it, or a plain box again. */
+    public void setShape(Shape shape) {
+        resetShape();
+        this.shape = shape;
+    }
+
+    /** The shape inside the selection box, or {@code null} when it is the whole box. */
+    public Region region(World world) {
+        Box box = selection(world);
+        if (box == null) {
+            return null;
+        }
+        Polygon polygon = polygon(world);
+        if (polygon != null) {
+            return Region.prism(polygon, box);
+        }
+        return switch (shape) {
+            case CYLINDER -> Region.cylinder(box);
+            case SPHERE -> Region.ellipsoid(box);
+            case CONVEX -> convex(world) ? hull() : null;
+            case CUBOID -> null;
+        };
+    }
+
+    /** What the selection is, for messages: "Cylinder", "Polygon of 5 points"... */
+    public String describe(World world) {
+        if (polygonal(world)) {
+            return "Polygon of " + polygonPoints.size() + " points";
+        }
+        return switch (shape) {
+            case CYLINDER -> "Cylinder";
+            case SPHERE -> "Sphere";
+            case CONVEX -> convex(world) ? "Convex of " + convexPoints.size() + " points" : "Selection";
+            case CUBOID -> "Selection";
+        };
+    }
+
+    /** {@code true} if the selection is a convex hull: its box has the bounds of the convex points. */
+    public boolean convex(World world) {
+        Box box = selection(world);
+        if (box == null || shape != Shape.CONVEX || convexPoints.isEmpty()) {
+            return false;
+        }
+        Box bounds = null;
+        for (Location point : convexPoints) {
+            if (!world.equals(point.getWorld())) {
+                return false;
+            }
+            Box one = new Box(point.getBlockX(), point.getBlockY(), point.getBlockZ(),
+                    point.getBlockX(), point.getBlockY(), point.getBlockZ());
+            bounds = bounds == null ? one : bounds.union(one);
+        }
+        return box.equals(bounds);
+    }
+
+    private ConvexHull hull() {
+        if (hull == null) {
+            int[][] points = new int[convexPoints.size()][];
+            for (int i = 0; i < points.length; i++) {
+                Location point = convexPoints.get(i);
+                points[i] = new int[]{point.getBlockX(), point.getBlockY(), point.getBlockZ()};
+            }
+            hull = new ConvexHull(points);
+        }
+        return hull;
+    }
+
+    /** Adds a point to the convex selection, starting a new one if the selection was something else. Returns the count. */
+    public int addConvexPoint(Location point) {
+        World world = point.getWorld();
+        boolean going = convex(world);
+        if (!going) {
+            setShape(Shape.CONVEX);
+        }
+        if (convexPoints.size() >= ConvexHull.MAX_POINTS) {
+            throw new IllegalArgumentException("A convex selection has at most " + ConvexHull.MAX_POINTS
+                    + " points: left click removes the last one.");
+        }
+        convexPoints.add(point.toBlockLocation());
+        hull = null;
+        Box added = new Box(point.getBlockX(), point.getBlockY(), point.getBlockZ(),
+                point.getBlockX(), point.getBlockY(), point.getBlockZ());
+        select(world, going ? selection(world).union(added) : added);
+        return convexPoints.size();
+    }
+
+    /** Removes the last point of the convex selection. Returns the count left. */
+    public int removeConvexPoint(World world) {
+        if (!convex(world)) {
+            throw new IllegalArgumentException("No convex selection: //sel convex starts one.");
+        }
+        convexPoints.removeLast();
+        hull = null;
+        if (convexPoints.isEmpty()) {
+            pos1 = null;
+            pos2 = null;
+            return 0;
+        }
+        Box bounds = null;
+        for (Location point : convexPoints) {
+            Box one = new Box(point.getBlockX(), point.getBlockY(), point.getBlockZ(),
+                    point.getBlockX(), point.getBlockY(), point.getBlockZ());
+            bounds = bounds == null ? one : bounds.union(one);
+        }
+        select(world, bounds);
+        return convexPoints.size();
     }
 
     /**
@@ -145,7 +275,7 @@ public final class Session {
         World world = point.getWorld();
         boolean going = polygonal(world);
         if (!going) {
-            polygonPoints.clear();
+            resetShape();
         }
         if (polygonPoints.size() >= Polygon.MAX_POINTS) {
             throw new IllegalArgumentException("A polygon has at most " + Polygon.MAX_POINTS
