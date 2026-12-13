@@ -35,12 +35,16 @@ mvn clean install
 | `limits.blocks-per-tick` | 8192 | Blocks placed per tick |
 | `limits.undo-steps` | 25 | Undoable operations kept per player |
 | `limits.max-chunks` | 1024 | Chunks an operation may read |
+| `limits.hard-max-blocks` | 5000000 | Blocks no permission goes past, bypass included |
+| `limits.hard-max-chunks` | 16384 | Chunks no permission goes past, bypass included |
 | `tools.reach` | 160 | Reach of the wand and brushes, in blocks |
 | `tools.max-brush-size` | 64 | Largest brush radius |
 | `tools.stroke-ticks` | 30 | Brush strokes closer than this are undone together |
 | `wand.material` | WOODEN_AXE | Item used as the selection wand |
 | `axiom.enabled` | true | Axiom support, if AxiomPaper is installed |
 | `axiom.permission` | axiom.default | Axiom permission granted while the player may build |
+| `download.port` | 8125 | Port serving `//schem download` links, 0: off (open it on your host) |
+| `download.url` | (empty) | Public address of that port, e.g. `http://play.example.com:8125`; empty: `server-ip`, or localhost |
 
 ### Permissions
 
@@ -48,6 +52,13 @@ mvn clean install
 |------------|---------|---------|
 | `trowel.use` | op | Every `//` command, `/trowel`, the wand and brushes |
 | `trowel.library.admin` | op | Overwrite or delete anyone's schematics |
+| `trowel.limit.<n>` | - | Blocks an operation may change, e.g. `trowel.limit.200000`, instead of `limits.max-blocks` (highest granted wins, can also lower it) |
+| `trowel.limit.chunks.<n>` | - | Chunks an operation may read, instead of `limits.max-chunks` |
+| `trowel.bypass.limit` | op | Both limits at the hard caps |
+| `trowel.reload` | op | `/trowel reload`, and `/trowel limits <player>` |
+
+`/trowel limits` shows your effective limits. No permission goes past `limits.hard-max-blocks`
+and `limits.hard-max-chunks`.
 
 Where a host plugin governs a world, it decides on top of this permission (see below).
 
@@ -122,6 +133,9 @@ First steps:
 | `//selnear <radius> <mask>` | Selects what the mask selects around you |
 | `//count <mask>`, `//distr` | Count, block distribution |
 | `//poly`, `//poly add [x y z]`, `//poly undo`, `//poly clear` | Polygon wand; adds a point (your feet), removes the last, clears |
+| `//sel cyl [r] [h]`, `//sel sphere [r]` | Cylinder or sphere that fits in the selection, or around your feet with a radius |
+| `//sel convex`, `//convex add [x y z]`, `//convex undo`, `//convex clear` | Convex selection with the polygon wand; adds a point, removes the last, clears |
+| `//sel cuboid`, `//sel` | Back to a plain box; clears the selection |
 
 **The polygon wand** (`//poly`, a breeze rod) draws a polygon seen from above, up to 100 points:
 right click adds the aimed block, left click removes the last point, sneak + left click clears.
@@ -129,6 +143,12 @@ It closes by itself. The height goes from the lowest to the highest point: `//ex
 `//expand <n> up` to raise it, the polygon stays. Operations on the selection (`//set`, `//replace`,
 `//copy`, `//cut`, `//count`, sculpting...) only touch its inside; pushing a side (`//expand <n> east`,
 `//shift`) or clicking a corner with the axe makes it a box again.
+
+**Round and convex selections.** `//sel cyl` and `//sel sphere` turn the selection box into the cylinder
+or the sphere that fits in it (elliptic when the box is not square); they follow `//expand`, `//shift`
+and `//move`. `//sel convex` gives the polygon wand for points anywhere in space: the selection is the
+hull that wraps them (up to 100), and pushing a side makes it a box again. Every operation that works on
+the polygon works on them too, and `//sel cuboid` or a corner click goes back to a box.
 
 The **direction** is `me` (where you look, the default), `up`, `down`, `north`, `south`, `east`, `west`,
 or a diagonal: `northeast`, `northwest`, `southeast`, `southwest` (`ne`, `nw`, `se`, `sw`), or several joined
@@ -274,6 +294,7 @@ Types: `perlin`, `value`, `valuecubic`, `white`, `cellular`, `gabor`, and each n
 |---------|--------|
 | `//set <pattern>` | Fills the selection |
 | `//replace [mask] <pattern>` | Replaces what the mask selects |
+| `//setbiome <biome>` | Biome of the selection (grass, leaves, water and sky colours), by 4x4x4 cells; undoable |
 | `//walls`, `//outline`, `//center <pattern>` | Walls, six faces, center |
 | `//overlay <pattern> [thickness]` | Places on top of the relief |
 | `//hollow [thickness] [pattern]` | Hollows, keeping a shell |
@@ -558,6 +579,7 @@ top view, shown on hover.
 | `//schem load <name>` | Loads it back into the clipboard, then `//paste` |
 | `//schem list [search\|page]` | The library, click to load |
 | `//schem info <name>`, `//schem delete <name>` | Thumbnail and details; delete (author only) |
+| `//schem download <name> <schem\|raw>` | A link to download it, valid 10 minutes: `schem` a `.litematic` for Litematica (blocks only: no markers, no sign or chest contents), `raw` Trowel's own `.tsch` file |
 
 The **Library** window (G key) shows schematics with their thumbnail as a tooltip.
 
@@ -606,6 +628,7 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
 | `//cancel` | Stops the running operation |
 | `//markers [protect\|edit]` | Protects (default) or not the markers |
 | `//noclip [on\|off]` | Walk and fly through blocks in creative: spectator while a block is in the way, creative again once out |
+| `//physics [on\|off]` | Off: blocks you place or break by hand no longer update their neighbours; sand, gravel and other gravity blocks you place stay in the air until broken |
 | `//flyspeed <1-10\|reset>`, `//walkspeed <1-10\|reset>` | Flying, walking speed: 1 is vanilla, 10 the fastest (decimals work), `reset` goes back to vanilla |
 | `//coedit [show\|share] [on\|off]` | See the selection of other builders in the same world while they hold a Trowel tool (off by default), show yours (on by default) |
 | `//axiom` | State of the Axiom support for you |
@@ -618,7 +641,8 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
   reason is in chat, nothing is placed, and you can start again right away.
 - Nothing is placed **outside the buildable area** set by the host plugin; the number of dropped
   blocks is reported.
-- An operation has a **block limit** (`limits.max-blocks`, 50,000 by default).
+- An operation has a **block limit** (`limits.max-blocks`, 50,000 by default, or
+  `trowel.limit.<n>`); `/trowel limits` shows yours.
 - **Markers** are never overwritten, unless after `//markers edit`.
 
 ### Axiom
@@ -671,8 +695,8 @@ Arceon       //roof  //road  //river  //revolve  //resize  //shadow  //text  //l
 Brushes      //brushes  //brush <type>
 History      //undo [n|only n|sel|brush]  //redo  //history  //cancel
 Decor        //vines  //moss  //fill  //up  //debugstick
-Moving       //noclip  //flyspeed <1-10|reset>  //walkspeed <1-10|reset>
-Library      //schem save|load|list  //pattern save  //mask save  (@name)  //palette edit
+Moving       //noclip  //physics  //flyspeed <1-10|reset>  //walkspeed <1-10|reset>
+Library      //schem save|load|list|download  //pattern save  //mask save  (@name)  //palette edit
 Help         //help  //spline help  //texture help  //palette list  G key
 ```
 

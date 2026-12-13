@@ -5,6 +5,7 @@ import com.stackmc.trowel.api.Keys;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import org.bukkit.block.Biome;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 
@@ -32,6 +33,9 @@ public final class Batch {
     /** Data of the blocks that have some (sign text, chest content...), before and after. */
     final Long2ObjectOpenHashMap<BlockState> tilesBefore = new Long2ObjectOpenHashMap<>();
     final Long2ObjectOpenHashMap<BlockState> tilesAfter = new Long2ObjectOpenHashMap<>();
+    /** Biomes of the 4x4x4 cells it changed, keyed by the cell's lowest corner, before and after. */
+    final Long2ObjectOpenHashMap<Biome> biomesBefore = new Long2ObjectOpenHashMap<>();
+    final Long2ObjectOpenHashMap<Biome> biomesAfter = new Long2ObjectOpenHashMap<>();
 
     Batch(UUID world, String stroke, int tick, String label) {
         this.world = world;
@@ -59,11 +63,14 @@ public final class Batch {
 
     /** Where the operation placed blocks, or {@code null}. */
     public Box bounds() {
+        if (after.isEmpty() && paramsAfter.isEmpty()) {
+            return biomeBounds(biomesAfter.keySet());
+        }
         return bounds(after.isEmpty() ? paramsAfter.keySet() : after.keySet());
     }
 
     boolean isEmpty() {
-        return after.isEmpty() && paramsAfter.isEmpty();
+        return after.isEmpty() && paramsAfter.isEmpty() && biomesAfter.isEmpty();
     }
 
     /** Adds a following brush stroke: the oldest before state wins, the newest after state too. */
@@ -90,7 +97,14 @@ public final class Batch {
     }
 
     public int size() {
-        return Math.max(after.size(), paramsAfter.size());
+        return Math.max(Math.max(after.size(), paramsAfter.size()), biomesAfter.size());
+    }
+
+    /** The blocks covered by these biome cells. */
+    static Box biomeBounds(it.unimi.dsi.fastutil.longs.LongCollection cells) {
+        Box box = bounds(cells);
+        return box == null ? null : new Box(box.minX(), box.minY(), box.minZ(), box.maxX() + 3, box.maxY() + 3,
+                box.maxZ() + 3);
     }
 
     static Box bounds(it.unimi.dsi.fastutil.longs.LongCollection keys) {

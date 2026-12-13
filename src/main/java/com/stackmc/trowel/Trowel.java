@@ -18,6 +18,7 @@ import com.stackmc.trowel.ui.Commands;
 import com.stackmc.trowel.ui.Dialogs;
 import com.stackmc.trowel.ui.Hud;
 import com.stackmc.trowel.ui.NoClip;
+import com.stackmc.trowel.ui.NoPhysics;
 import com.stackmc.trowel.ui.PaletteEditor;
 import com.stackmc.trowel.ui.ToolListener;
 import io.papermc.paper.dialog.Dialog;
@@ -84,6 +85,7 @@ public final class Trowel implements TrowelApi {
     private PaletteStore masks;
     private PaletteStore formulas;
     private SchematicLibrary library;
+    private SchematicDownloads downloads;
     private PaletteEditor paletteEditor;
     private List<Listener> listeners = List.of();
 
@@ -119,10 +121,12 @@ public final class Trowel implements TrowelApi {
         masks = PaletteStore.masks(plugin);
         formulas = PaletteStore.formulas(plugin);
         library = new SchematicLibrary(plugin);
+        downloads = new SchematicDownloads(plugin);
+        downloads.start(settings);
         paletteEditor = new PaletteEditor(this);
         commands = new Commands(this);
 
-        listeners = List.of(new ToolListener(this), dialogs, paletteEditor);
+        listeners = List.of(new ToolListener(this), dialogs, paletteEditor, new NoPhysics(this));
         listeners.forEach(listener -> plugin.getServer().getPluginManager().registerEvents(listener, plugin));
         commands.register();
         hud.start();
@@ -163,6 +167,9 @@ public final class Trowel implements TrowelApi {
         if (axiom != null) {
             axiom.disable();
         }
+        if (downloads != null) {
+            downloads.stop();
+        }
         if (engine != null) {
             engine.shutdown();
         }
@@ -180,6 +187,7 @@ public final class Trowel implements TrowelApi {
         if (axiom != null) {
             axiom.reload();
         }
+        downloads.start(settings);
     }
 
     public Session session(Player player) {
