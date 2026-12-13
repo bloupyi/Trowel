@@ -34,17 +34,17 @@ dependencies:
       join-classpath: true
 permissions:
   trowel.use:
-    description: "Trowel building tools (//set, //copy, //brush...)"
+    description: "Every // command, /trowel, the wand, brushes and the G-key windows"
     default: op
   trowel.library.admin:
-    description: "Overwrite or delete anyone's schematics"
+    description: "Overwrite or delete anyone's schematics, //schem import from the server's files"
     default: op
   trowel.bypass.limit:
-    description: "Raise both limits to limits.hard-max-blocks and limits.hard-max-chunks"
+    description: "Raise both limits to limits.hard-max-blocks and limits.hard-max-chunks (trowel.limit.<n> and trowel.limit.chunks.<n> set them per group)"
     default: op
   trowel.axiom:
     description: "Get the Axiom permission (axiom.permission) where Trowel lets you build"
     default: true
   trowel.reload:
-    description: "Reload config.yml with /trowel reload"
+    description: "/trowel reload (config.yml) and /trowel limits <player>"
     default: op

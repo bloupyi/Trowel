@@ -40,6 +40,7 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | `limits.max-blocks` | 50000 | Blocks a single operation may change |
 | `limits.blocks-per-tick` | 8192 | Blocks placed per tick |
 | `limits.undo-steps` | 25 | Undoable operations kept per player |
+| `limits.session-keep-minutes` | 15 | Minutes a player's history, clipboard and selection are kept after they disconnect, 0: dropped at once |
 | `limits.max-chunks` | 1024 | Chunks an operation may read |
 | `limits.hard-max-blocks` | 5000000 | Blocks no permission goes past, bypass included |
 | `limits.hard-max-chunks` | 16384 | Chunks no permission goes past, bypass included |
@@ -50,7 +51,7 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | `axiom.enabled` | true | Axiom support (restart); Axiom's own settings are in `axiom/config.yml` |
 | `axiom.permission` | axiom.default | Axiom permission (one node or a list) granted while the player may build |
 | `axiom.protocol-version` | 10 | Axiom API version expected from the mod (restart) |
-| `axiom.unsupported-version` | warn | Mod on another API version: `kick`, `warn` or `ignore` |
+| `axiom.unsupported-version` | warn | Mod on another API version: `kick`, `warn` or `ignore` (restart) |
 | `download.port` | 8125 | Port serving `//schem download` and `//schem upload` links, 0: off (open it on your host) |
 | `download.url` | (empty) | Public address of that port, e.g. `http://play.example.com:8125`; empty: `server-ip`, or localhost |
 
@@ -59,28 +60,34 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | Permission | Default | Meaning |
 |------------|---------|---------|
 | `trowel.use` | op | Every `//` command, `/trowel`, the wand and brushes |
-| `trowel.library.admin` | op | Overwrite or delete anyone's schematics |
+| `trowel.library.admin` | op | Overwrite or delete anyone's schematics; `//schem import` from the server's files |
 | `trowel.limit.<n>` | - | Blocks an operation may change, e.g. `trowel.limit.200000`, instead of `limits.max-blocks` (highest granted wins, can also lower it) |
 | `trowel.limit.chunks.<n>` | - | Chunks an operation may read, instead of `limits.max-chunks` |
 | `trowel.bypass.limit` | op | Both limits at the hard caps |
-| `trowel.reload` | op | `/trowel reload`, and `/trowel limits <player>` |
+| `trowel.reload` | op | `/trowel reload` (also from the console), and `/trowel limits <player>` |
 | `trowel.axiom` | everyone | Get the Axiom permission (`axiom.permission`) where Trowel lets you build |
 | `axiom.*`, `axiomadmin.bypass_region_checks` | | Axiom's own permissions, unchanged from AxiomPaper |
 
 `/trowel limits` shows your effective limits. No permission goes past `limits.hard-max-blocks`
-and `limits.hard-max-chunks`.
+and `limits.hard-max-chunks`. `/trowel reload` reads `config.yml` again (limits, tools, wand,
+`axiom.permission`, download port and address) without a restart; `axiom.enabled`,
+`axiom.protocol-version` and `axiom.unsupported-version` need one, and `axiom/config.yml` is only
+read at startup. Reloading restarts the download server, so the links already given stop working.
 
 Where a host plugin governs a world, it decides on top of this permission (see below).
 
 ### Data
 
-`plugins/Trowel/` holds `palettes/`, `patterns/`, `masks/` (one file per player) and
-`schematics/` (the shared library). When Trowel first starts next to a Celeste install that still
+`plugins/Trowel/` holds `palettes/`, `patterns/`, `masks/`, `formulas/` (one file per player),
+`schematics/` (the shared library), `import/` (files for `//schem import`) and `axiom/` (see
+[Axiom](#axiom)). When Trowel first starts next to a Celeste install that still
 has the old embedded data (`truelle.yml`, `truelle-palettes/`...), it copies it over once.
 
 `audit/` keeps one file a day (`2026-12-13.log`), apart from the server log: every Trowel command
 typed, with where the player stood, and every edit, undo and redo with its player, world, box and
-block count. Brush strokes name their brush (`tool=brush:<slot>:<type>`).
+block count. Brush strokes name their brush (`tool=brush:<slot>:<type>`). What a window (G key) or
+the polygon wand runs is written as the command it stands for (`/trowel poly add 12 64 -3`). Edits
+made with the Axiom mod are not in it (Axiom logs them to CoreProtect when it is installed).
 
 ---
 
@@ -147,22 +154,27 @@ First steps:
 | `//selnear <radius> <mask>` | Selects what the mask selects around you |
 | `//count <mask>`, `//distr` | Count, block distribution |
 | `//poly`, `//poly add [x y z]`, `//poly undo`, `//poly clear` | Polygon wand; adds a point (your feet), removes the last, clears |
+| `//poly shape <points> <radius> <r(a)>` | A polygon around you whose radius follows a formula of the angle `a` (also `t` from 0 to 1 and the point number `i`): `//poly shape 24 12 1+0.3*cos(5*a)`, or a saved formula like `$petals` |
 | `//sel cyl [r] [h]`, `//sel sphere [r]` | Cylinder or sphere that fits in the selection, or around your feet with a radius |
-| `//sel convex`, `//convex add [x y z]`, `//convex undo`, `//convex clear` | Convex selection with the polygon wand; adds a point, removes the last, clears |
+| `//sel convex`, `//convex add [x y z]`, `//convex undo`, `//convex clear` | Convex selection with the polygon wand; adds a point, removes the last, clears. Alias `//hull` |
 | `//sel cuboid`, `//sel` | Back to a plain box; clears the selection |
 
 **The polygon wand** (`//poly`, a breeze rod) draws a polygon seen from above, up to 100 points:
 right click adds the aimed block, left click removes the last point, sneak + left click clears.
 It closes by itself. The height goes from the lowest to the highest point: `//expand vert` or
 `//expand <n> up` to raise it, the polygon stays. Operations on the selection (`//set`, `//replace`,
-`//copy`, `//cut`, `//count`, sculpting...) only touch its inside; pushing a side (`//expand <n> east`,
-`//shift`) or clicking a corner with the axe makes it a box again.
+`//setbiome`, `//copy`, `//cut`, `//move`, `//stack`, `//count`, sculpting...) only touch its inside.
+`//shift` and `//move` carry the polygon along; pushing a side (`//expand <n> east`) or clicking a
+corner with the axe makes it a box again. `//poly` after a convex selection switches the wand back
+to polygon points.
 
 **Round and convex selections.** `//sel cyl` and `//sel sphere` turn the selection box into the cylinder
 or the sphere that fits in it (elliptic when the box is not square); they follow `//expand`, `//shift`
-and `//move`. `//sel convex` gives the polygon wand for points anywhere in space: the selection is the
-hull that wraps them (up to 100), and pushing a side makes it a box again. Every operation that works on
-the polygon works on them too, and `//sel cuboid` or a corner click goes back to a box.
+and `//move`. `//sel cyl <r> [h]` and `//sel sphere <r>` make one around your feet instead.
+`//sel convex` gives the polygon wand for points anywhere in space: the selection is the hull that wraps
+them (up to 100); `//shift` and `//move` carry it, pushing a side makes it a box again. Every operation
+that works on the polygon works on them too, and `//sel cuboid` or a corner click goes back to a box.
+`//smear` and `//revolve` still copy the whole box.
 
 The **direction** is `me` (where you look, the default), `up`, `down`, `north`, `south`, `east`, `west`,
 or a diagonal: `northeast`, `northwest`, `southeast`, `southwest` (`ne`, `nw`, `se`, `sw`), or several joined
@@ -198,7 +210,7 @@ place: the start for 0, the end for 1.
 | `gold_block*10` | Repeated |
 | `-[##magma,gold_block]` | A group treated as one piece |
 
-Ready-made palettes: `//palette list`. Among them: grayscale, graywarm, graycold, stone,
+Ready-made palettes: `//palette list` (or `//palettes`). Among them: grayscale, graywarm, graycold, stone,
 deepslate, magma, lava, fire, glowblue, glowpurple, gloworange, glowgreen, ice, ocean, blue, red,
 green, moss, grass, dirt, sand, redsand, badlands, brown, bark, wood, cherry, nether, warped, end,
 copper, gold, sunset, rainbow, snow, crystal, glass, bluestained, mud, basalt, marble.
@@ -245,6 +257,20 @@ The older forms still work: `#noise:ridged:8:a,b`, `#voronoi:6:a,b`, `#gradient:
 //mask save ground #surface&!water
 //set @walls            //brush size 4 then pattern @walls, mask @ground
 ```
+
+### Formulas
+
+A formula is text saved under a name; `$name` anywhere in a command is replaced by it before the
+command runs, so it can hold several arguments at once.
+
+| Command | Effect |
+|---------|--------|
+| `//formula save <name> <text>` | Saves it for you: `//formula save hills perlin(fo:5) 48 80`, then `//terrain $hills` |
+| `//formula list`, `//formula show <name>`, `//formula delete <name>` | View (click to type it), show, delete. Aliases `//formulas`, `//fx` |
+
+Ready-made: `$alps`, `$rolling`, `$terraces`, `$crackle` (for `//terrain`), `$petals`, `$blob`, `$egg`
+(for `//poly shape 24 12 ...`), `$ribbed`, `$twisted` (for `//spline expr <pattern> 4 ...`). A formula
+of yours with the same name wins. A formula cannot use another one.
 
 ### Masks: what may be touched
 
@@ -312,7 +338,7 @@ Types: `perlin`, `value`, `valuecubic`, `white`, `cellular`, `gabor`, and each n
 | `//walls`, `//outline`, `//center <pattern>` | Walls, six faces, center |
 | `//overlay <pattern> [thickness]` | Places on top of the relief |
 | `//hollow [thickness] [pattern]` | Hollows, keeping a shell |
-| `//naturalize`, `//smooth [passes]` | Grass-dirt-stone; smooths the relief |
+| `//naturalize`, `//smooth [passes] [mask]` | Grass-dirt-stone; smooths the relief (only what the mask selects) |
 | `//typereplace oak spruce` | Changes wood type keeping the shapes |
 | `//fixconnect` | Redoes the connections of fences, panes, walls |
 | `//sphere`, `//hsphere <pattern> <radius>[,ry,rz]` | Ball at your feet, solid or hollow |
@@ -338,7 +364,7 @@ at its height; without a polygon either, it goes from corner 1 to corner 2.
 | `//point` / `//point here` | Adds the aimed block / your feet |
 | `//point undo`, `//point clear`, `//point list` | Removes the last, clears all, lists |
 | `//point sel`, `//point reverse`, `//point insert <n>` | Both corners become the points; reverse; insert |
-| `//catenary <points> [sag] [up]` | A catenary (or an arch with `up`) between the first and last point |
+| `//catenary <points> [sag] [up\|down]` | Replaces the points with a catenary (or an arch with `up`) between the first and last point, or both corners |
 
 **2. Place the spline**:
 
@@ -374,6 +400,9 @@ at its height; without a polygon either, it goes from corner 1 to corner 2.
 | `-q fast\|balanced\|high\|exact` | Quality |
 | `-p tension:bias:continuity` | The curve between the points (-1 to 1) |
 | `-h`, `-c`, `-m <mask>` | Hollow, closed loop, what it may replace |
+
+A closed loop (`-c`, or the `//poly` polygon) with the default `-p` goes round through its points:
+three points give a circle.
 | `-w <profile>` | Shaping blocks on the surface, like ezEdits smoothblocks: `Slabs`, `SlabsAndStairs`, `SlabsAndStairs2D`, `Panes`, `Layers`. Options: `Slabs(Slab:acacia,Coverage:0.3)` |
 
 ### Shapes
@@ -487,12 +516,12 @@ With a palette, the value (0 to 1) picks the block:
 | `//inflate <radius>`, `//deflate <radius>` | Inflates, thins |
 | `//surface rockify <radius> [size]` | The skin becomes rocky |
 | `//surface fuzzify\|voronoify\|noisify ...` | Fuzz; facets; your own noise. `-c` digs only, `-e` bulges only |
-| `//voronoialize [size] [gap]` | Splits into Voronoi cells |
+| `//voronoialize [size] [gap] [seed]` | Splits into Voronoi cells |
 | `//hexagonalize [size] [gap] [angle]` | Hexagonal columns (basalt organs) |
 | `//voxelize <size> [gap] [disorder]` | Big cubes |
 | `//noisedeform <noise> [strength] [-h\|-v]` | Warps with a noise |
 | `//twist <degrees> [axis]` | Twist |
-| `//rotatesel <degrees> [axis]` | Rotates by any angle |
+| `//rotatesel <degrees> [axis] [-r]` | Rotates by any angle; `-r` raw, without polishing details |
 | `//taper <factor> [axis]` | Tapers (below 1) or flares |
 
 The work area (selection plus the radius margin) is limited to 8 million blocks.
@@ -536,7 +565,8 @@ Settings: `radius:3`, `brightness:0.1`, `contrast:0.5`, `dir:0.3,-1,0.2`, `inter
 | `//vines <mask> <pattern> [%] [min] [max]` | Hanging vines |
 | `//moss <pattern> [amount %] [smoothing]` | Moss patches |
 | `//fill <pattern> <radius> [depth]` | Fills the hole you stand in |
-| `//replacenear`, `//removenear`, `//removeabove`, `//removebelow` | Around you, no selection needed |
+| `//replacenear <radius> <mask> <pattern>`, `//removenear <mask> [radius]` | Around you, no selection needed |
+| `//removeabove [radius] [height]`, `//removebelow [radius] [depth]` | Clears above your head, below your feet |
 | `//up <height>` | Goes up that many blocks and stands on a glass block (placed only over air), like WorldEdit |
 | `//debugstick` | A debug stick that works without op or creative (see below) |
 
@@ -559,15 +589,15 @@ Roof, road, river and dashes follow the spline points.
 | `//river <pattern> <start depth> <end depth> [slope]` | Carves a bed and fills it (`water`, `snow_block`...) |
 | `//dashes <pattern> <dash> <gap> [width] [-d]` | Dotted line |
 | `//smear <distance> [direction] [-r]` | Stretches the selection like a trail |
-| `//revolve <copies> [start] [end] [height]` | Copies in a crown or a spiral around you |
+| `//revolve <copies> [start] [end] [height] [-r]` | Copies in a crown or a spiral around you; `-r` turns the other way |
 | `//resize <scale> [-a]` | Enlarges or shrinks the selection |
 | `//colorreplace <color> <color> [-b] [-g]` | Changes a color (wool, concrete, terracotta, glass...) |
 | `//shadow <pattern>` | Paints the shadow the build casts, seen from you |
-| `//smoothsnow [smoothness] [mask] [pattern] [thickness]` | Smooth layered snow |
+| `//smoothsnow [smoothness] [mask] [pattern] [thickness] [-o]` | Smooth layered snow; `-o` only on the mask |
 | `//ocean <level> [pattern]` | Fills the air up to the level |
 | `//spiralstairs <pattern> <radius> <height> [turns] [core]` | Spiral staircase |
 | `//text <pattern> <size> <text>`, `//font [font]` | Writes in blocks on the aimed block |
-| `//loft frame`, `//loft point`, `//loft set <pattern>` | Surface stretched between frames of points (hulls, vaults). `-o` outlines, `-c` closes, `-d` goes down, `-p` faceted |
+| `//loft frame`, `//loft point`, `//loft remove`, `//loft clear`, `//loft set <pattern>` | Surface stretched between frames of points (hulls, vaults): new frame, add the aimed block, remove the last point, clear, place. `-o` outlines, `-c` closes, `-d` goes down, `-p` faceted |
 
 ---
 
@@ -577,9 +607,10 @@ Roof, road, river and dashes follow the spline points.
 |---------|--------|
 | `//copy [-e]`, `//cut [-e]` | Copies around your feet, markers and block contents (signs, chests, banners, heads) included; `-e` also takes the entities (item frames, armor stands, displays, paintings...), `//cut -e` removes them. `//paste` puts them back, `//undo` takes them away |
 | `//paste [-a] [-o] [-s]` | Pastes at your feet; `-a` without air, `-o` at the original place, `-s` selects |
-| `//rotate <degrees>`, `//flip [direction]` | Rotates by any angle (40, 77...), flips (marker settings too); fences, panes and walls reconnect after a free angle, computed off the main thread |
-| `//move <n> [direction]` | Moves the selection and its content; `me` moves it exactly where you look, at any angle (the look direction times `n`, rounded to whole blocks) |
-| `//stack <count> [direction] [-a]` | Repeats the selection |
+| `//rotate <degrees> [-r]`, `//flip [direction]` | Rotates the clipboard by any angle (40, 77...), flips (marker settings too); fences, panes and walls reconnect after a free angle, computed off the main thread; `-r` raw, without polishing details |
+| `//clearclipboard` | Empties the clipboard |
+| `//move <n> [direction]` | Moves the selection and its content (only the shape of a round, polygon or convex selection, which follows); `me` moves it exactly where you look, at any angle (the look direction times `n`, rounded to whole blocks) |
+| `//stack <count> [direction] [-a]` | Repeats the selection (its shape); `-a` without air |
 
 ### The schematic library
 
@@ -591,11 +622,13 @@ top view, shown on hover.
 |---------|--------|
 | `//schem save <name> [-p] [-c] [-e]` | Saves the current selection (`-c`: the clipboard instead, `-p`: private, `-e`: with its entities) |
 | `//schem load <name>` | Loads it back into the clipboard, then `//paste` |
-| `//schem list [search\|page]` | The library, click to load |
+| `//schem list [search\|page]` | The library, click to load. Aliases `//schematic`, `//lib` |
 | `//schem info <name>`, `//schem delete <name>` | Thumbnail and details; delete (author only) |
 | `//schem download <name> [schem\|litematic\|raw]` | A link to download it, valid 10 minutes: `schem` (default) a WorldEdit `.schem` (Sponge v3, also read by FAWE and Axiom), `litematic` a `.litematic` for Litematica, `raw` Trowel's own `.tsch`. Block contents and entities are in all three, markers only in `raw` |
 | `//schem upload <name> [-p]` | A link to a page that sends a `.schem` (WorldEdit, versions 1 to 3) or a `.tsch` from your computer into the library under that name; works once, 10 minutes, 32 MB at most. Blocks unknown to this version become air |
-| `//schem import <file> <name> [-p]` | Same from a file put in `plugins/Trowel/import/` on the server (`trowel.library.admin`) |
+| `//schem import <file> <name> [-p]` | Same from a `.schem` or `.tsch` file put in `plugins/Trowel/import/` on the server (`trowel.library.admin`) |
+
+Downloads and uploads need `download.port` (see [Configuration](#configuration-pluginstrowelconfigyml)).
 
 The **Library** window (G key) shows schematics with their thumbnail as a tooltip.
 
@@ -637,17 +670,20 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
 | Command | Effect |
 |---------|--------|
 | `//undo [n]`, `//redo [n]` | Undoes, redoes (marker settings included) |
-| `//history` | The latest operations: [up to here] or [only this one], on click |
+| `//history [page]` | The latest operations: [up to here] or [only this one], on click |
 | `//undo only <n>` | Undoes only the n-th; blocks touched since then stay as they are |
 | `//undo sel [n]` | Undoes the last n operations, but only inside the selection |
 | `//undo brush` | Undoes the last gesture of the brush in hand, even if others followed |
 | `//cancel` | Stops the running operation |
 | `//markers [protect\|edit]` | Protects (default) or not the markers |
 | `//noclip [on\|off]` | Walk and fly through blocks in creative: spectator while a block is in the way, creative again once out |
-| `//physics [on\|off]` | Off: blocks you place or break by hand no longer update their neighbours; sand, gravel and other gravity blocks you place stay in the air until broken |
+| `//physics [on\|off]` | Off: blocks you place or break by hand no longer update their neighbours; sand, gravel and other gravity blocks you place stay in the air until broken. Only where you may build, like `//noclip` |
 | `//flyspeed <1-10\|reset>`, `//walkspeed <1-10\|reset>` | Flying, walking speed: 1 is vanilla, 10 the fastest (decimals work), `reset` goes back to vanilla |
 | `//coedit [show\|share] [on\|off]` | See the selection of other builders in the same world while they hold a Trowel tool (off by default), show yours (on by default) |
 | `//axiom` | State of the Axiom support for you |
+| `//menu`, `//help` | The G-key window; every command, clickable |
+| `/trowel limits [player]` | Your limits per operation (another player's with `trowel.reload`) |
+| `/trowel reload` | Reads `config.yml` again (`trowel.reload`, works from the console) |
 
 - **Computing runs in the background**, only placing runs on the server thread. A **subtitle**
   shows the progress: stage, percentage, blocks found, time.
@@ -711,8 +747,8 @@ Sign                     //font Serif   then   //text stone 16 Welcome
 ## 17. Cheat sheet
 
 ```
-Selection    //wand  //pos1 //pos2  //expand  //contract  //next  //enc
-Fill         //set  //replace  //walls  //overlay  //hollow
+Selection    //wand  //pos1 //pos2  //expand  //contract  //next  //enc  //poly  //sel cyl|sphere|convex
+Fill         //set  //replace  //walls  //overlay  //hollow  //setbiome
 Shapes       //sphere  //cyl  //cone  //pyramid  //line  //rope  //arch
 Splines      //point  //spline [shape] <pattern> [radii] [-t -r -s -e -n -q -p -h -c]
 Expressions  //generate <pattern> <expression>  //deform <expression>  //functions
@@ -724,7 +760,8 @@ Brushes      //brushes  //brush <type>
 History      //undo [n|only n|sel|brush]  //redo  //history  //cancel
 Decor        //vines  //moss  //fill  //up  //debugstick
 Moving       //noclip  //physics  //flyspeed <1-10|reset>  //walkspeed <1-10|reset>
-Library      //schem save|load|list|download  //pattern save  //mask save  (@name)  //palette edit
+Library      //schem save|load|list|download|upload  //pattern save  //mask save  (@name)  //formula save ($name)  //palette edit
+Admin        /trowel limits  /trowel reload
 Help         //help  //spline help  //texture help  //palette list  G key
 ```
 

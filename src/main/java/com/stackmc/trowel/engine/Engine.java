@@ -6,7 +6,7 @@ import com.stackmc.trowel.Trowel;
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.api.MarkerSupport;
 import com.stackmc.trowel.api.Keys;
-import com.stackmc.trowel.geom.Polygon;
+import com.stackmc.trowel.geom.Region;
 import com.stackmc.trowel.pattern.Mask;
 import com.stackmc.trowel.pattern.Masks;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -717,14 +717,14 @@ public final class Engine {
     // ------------------------------------------------------------------ biomes
 
     /**
-     * Sets the biome of the 4x4x4 cells the box touches (the polygon's, when there is one), then
+     * Sets the biome of the 4x4x4 cells the selection touches (its shape, when it is not a plain box), then
      * resends the changed chunks so that grass, leaves, water and sky change colour at once.
      *
      * <p>Biomes are stored per cell: a cell at the edge of the selection changes whole, so up to 3
      * blocks past it (the box is already cropped to the buildable area). Chunks load asynchronously
      * first; a cell counts as a block against the size limit.</p>
      */
-    public void setBiome(Player player, World world, Box box, Polygon polygon, Biome biome) {
+    public void setBiome(Player player, World world, Box box, Region region, Biome biome) {
         Session session = trowel.session(player);
         if (session.isBusy()) {
             Chat.error(player, "An operation is already running.");
@@ -736,11 +736,11 @@ public final class Engine {
             for (int cz = box.minZ() >> 2; cz <= box.maxZ() >> 2; cz++) {
                 int x = cx << 2;
                 int z = cz << 2;
-                if (polygon != null && !touches(polygon, box, x, z)) {
-                    continue;
-                }
                 for (int cy = box.minY() >> 2; cy <= box.maxY() >> 2; cy++) {
                     int y = cy << 2;
+                    if (region != null && !touches(region, box, x, y, z)) {
+                        continue;
+                    }
                     if (cells.size() >= limit) {
                         Chat.error(player, "Set biome: too many cells, the limit is " + limit
                                 + " (a cell is 4x4x4 blocks). Shrink the selection.");
@@ -795,11 +795,16 @@ public final class Engine {
         }));
     }
 
-    /** A column of the cell starting at x, z lies in the box and in the polygon. */
-    private static boolean touches(Polygon polygon, Box box, int x, int z) {
+    /** A block of the 4x4x4 cell starting at x, y, z lies in the box and in the region. */
+    static boolean touches(Region region, Box box, int x, int y, int z) {
         for (int dx = 0; dx < 4; dx++) {
             for (int dz = 0; dz < 4; dz++) {
-                if (box.contains(x + dx, box.minY(), z + dz) && polygon.contains(x + dx, z + dz)) {
+                if (!box.contains(x + dx, box.minY(), z + dz)) {
+                    continue;
+                }
+                int low = Math.max(Math.max(y, box.minY()), region.low(x + dx, z + dz));
+                int high = Math.min(Math.min(y + 3, box.maxY()), region.high(x + dx, z + dz));
+                if (low <= high) {
                     return true;
                 }
             }

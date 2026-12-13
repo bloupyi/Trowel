@@ -165,7 +165,13 @@ public final class Commands {
         @Override
         public boolean execute(CommandSender sender, String label, String[] args) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage("Trowel only works in game.");
+                boolean reload = action == null && args.length == 1 && args[0].equalsIgnoreCase("reload");
+                if (reload && sender.hasPermission(RELOAD_PERMISSION)) {
+                    trowel.reload();
+                    sender.sendMessage("Trowel configuration reloaded. axiom.enabled, axiom.protocol-version and axiom.unsupported-version still need a restart.");
+                } else {
+                    sender.sendMessage("Trowel only works in game" + (reload ? "." : ", except /trowel reload."));
+                }
                 return true;
             }
             trowel.audit().command(player, "/" + label + (args.length == 0 ? "" : " " + String.join(" ", args)));
@@ -211,6 +217,7 @@ public final class Commands {
 
     /** A whole line, as a dialog button sends it: {@code set stone}. */
     public void execute(Player player, String line) {
+        trowel.audit().command(player, "/trowel " + line.trim());
         String[] parts = line.trim().split("\\s+");
         dispatch(player, parts[0], Arrays.copyOfRange(parts, 1, parts.length));
     }
@@ -222,7 +229,7 @@ public final class Commands {
             return;
         }
         if (!Set.of("help", "axiom", "palettes", "functions", "cancel", "schem", "pattern", "mask", "formula", "coedit",
-                "reload")
+                "reload", "limits")
                 .contains(action.name())) {
             String denied = trowel.host().denyEdit(player);
             if (denied != null) {
@@ -322,7 +329,7 @@ public final class Commands {
                 "Sets the biome of the selection: colours of grass, leaves, water and sky.", (p, a) -> {
                     Box box = region(p);
                     Biome biome = biome(need(a, 0, "//setbiome <biome>"));
-                    trowel.engine().setBiome(p, p.getWorld(), box, trowel.session(p).polygon(p.getWorld()), biome);
+                    trowel.engine().setBiome(p, p.getWorld(), box, trowel.session(p).region(p.getWorld()), biome);
                 }, (p, a) -> a.length == 1 ? filter(biomeNames(), a[0]) : List.of());
         add("replace|rep", REGION, "//replace [mask] <pattern>", "Replaces what the mask selects (everything but air by default).",
                 (p, a) -> {
@@ -380,9 +387,10 @@ public final class Commands {
             }
             Box moved = box.shift(o[0], o[1], o[2]);
             World world = p.getWorld();
+            Region shape = trowel.session(p).region(world);
             trowel.engine().submit(p, Engine.Job.of("Move", world, box.union(moved),
-                    RegionOps.move(box, o[0], o[1], o[2])).unprotected().then(count -> {
-                trowel.session(p).select(world, moved);
+                    RegionOps.move(box, shape, o[0], o[1], o[2])).unprotected().then(count -> {
+                trowel.session(p).translate(world, o[0], o[1], o[2]);
                 trowel.hud().showSelection(p);
             }));
         }, args("n:5", "dir"));
@@ -394,7 +402,8 @@ public final class Commands {
             int[] d = direction(p, rest.length > 1 ? rest[1] : null);
             Box end = box.shift(d[0] * box.width() * count, d[1] * box.height() * count, d[2] * box.depth() * count);
             trowel.engine().submit(p, Engine.Job.of("Stack", p.getWorld(), box.union(end),
-                    RegionOps.stack(box, count, d[0], d[1], d[2], flags.contains("a"))).unprotected());
+                    RegionOps.stack(box, trowel.session(p).region(p.getWorld()), count, d[0], d[1], d[2],
+                            flags.contains("a"))).unprotected());
         }, args("n:3", "dir", "flag:-a"));
         add("typereplace|trep", REGION, "//typereplace <from> <to>", "oak to spruce: changes wood type keeping the shapes.",
                 (p, a) -> {
@@ -659,7 +668,7 @@ public final class Commands {
                 throw new IllegalArgumentException("You are not allowed to reload Trowel.");
             }
             trowel.reload();
-            Chat.info(p, "Configuration reloaded. ", "axiom.enabled still needs a restart.");
+            Chat.info(p, "Configuration reloaded. ", "axiom.enabled, axiom.protocol-version and axiom.unsupported-version still need a restart.");
         }, null);
         add("limits", SETTINGS, "/trowel limits [player]",
                 "Your effective limits, or another player's (" + RELOAD_PERMISSION + ").", (p, a) -> {
@@ -763,7 +772,12 @@ public final class Commands {
         if (result == null) {
             throw new IllegalArgumentException("The selection would vanish.");
         }
-        trowel.session(player).select(world, result);
+        if (mode.equals("shift")) {
+            trowel.session(player).translate(world, result.minX() - box.minX(), result.minY() - box.minY(),
+                    result.minZ() - box.minZ());
+        } else {
+            trowel.session(player).select(world, result);
+        }
         Chat.info(player, trowel.session(player).describe(world) + ": ", result.size() + " ("
                 + volume(player, result) + " blocks)");
         trowel.hud().showSelection(player);
@@ -1372,6 +1386,10 @@ public final class Commands {
         String mode = args.length == 0 ? "wand" : args[0].toLowerCase(Locale.ROOT);
         switch (mode) {
             case "wand" -> {
+                if (session.getShape() == Session.Shape.CONVEX) {
+                    // The same wand adds convex points while the shape is convex.
+                    session.resetShape();
+                }
                 give(player, trowel.items().polygonWand());
                 Chat.info(player, "Polygon wand given: right click adds a point, left click removes the last one, "
                         + "sneak + left click clears. Up to " + Polygon.MAX_POINTS + " points, it closes by itself.");

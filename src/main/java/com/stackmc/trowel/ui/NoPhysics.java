@@ -76,7 +76,8 @@ public final class NoPhysics implements Listener {
 
     private boolean off(Player player) {
         Session session = trowel.existingSession(player);
-        return session != null && session.isNoPhysics();
+        // Like //noclip: only where the player may build.
+        return session != null && session.isNoPhysics() && trowel.host().denyEdit(player) == null;
     }
 
     private void quiet(Location at) {
