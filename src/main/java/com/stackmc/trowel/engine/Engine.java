@@ -6,6 +6,7 @@ import com.stackmc.trowel.Trowel;
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.api.MarkerSupport;
 import com.stackmc.trowel.api.Keys;
+import com.stackmc.trowel.geom.Polygon;
 import com.stackmc.trowel.pattern.Mask;
 import com.stackmc.trowel.pattern.Masks;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -19,6 +20,7 @@ import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.World;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.TileState;
@@ -31,8 +33,10 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -58,14 +62,16 @@ public final class Engine {
     private final Trowel trowel;
     /**
      * Where operations compute. Bounded: ten builders running heavy operations at once wait their
-     * turn instead of taking every core from the server.
+     * turn instead of taking every core from the server, and two cores stay for the server itself.
      */
     private final ExecutorService workers;
+    /** Operations handed to {@link #workers} that have not started yet, oldest first. */
+    private final Queue<Progress> waiting = new ConcurrentLinkedQueue<>();
 
     public Engine(Trowel trowel) {
         this.trowel = trowel;
         AtomicInteger count = new AtomicInteger();
-        int threads = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
         this.workers = Executors.newFixedThreadPool(threads, task -> {
             Thread thread = new Thread(task, "Trowel compute " + count.incrementAndGet());
             thread.setDaemon(true);
@@ -77,6 +83,35 @@ public final class Engine {
     /** Stops computing: operations under way are dropped, nothing they computed is placed. */
     public void shutdown() {
         workers.shutdownNow();
+        waiting.clear();
+    }
+
+    /** Computes off the main thread once a worker is free; until then the subtitle shows the place in line. */
+    private void enqueue(Progress progress, Runnable task) {
+        waiting.add(progress);
+        workers.execute(() -> {
+            waiting.remove(progress);
+            task.run();
+        });
+    }
+
+    /** 1 for the next operation to start, 0 if it is not waiting. */
+    private int place(Progress progress) {
+        int place = 1;
+        for (Progress other : waiting) {
+            if (other == progress) {
+                return place;
+            }
+            place++;
+        }
+        return 0;
+    }
+
+    /** {@code waiting (2nd in line)}. */
+    static String inLine(int place) {
+        int last = place % 10;
+        String suffix = place % 100 / 10 == 1 || last == 0 || last > 3 ? "th" : last == 1 ? "st" : last == 2 ? "nd" : "rd";
+        return "waiting (" + place + suffix + " in line)";
     }
 
     @FunctionalInterface
@@ -152,7 +187,7 @@ public final class Engine {
         Mask filter = job.clip() == null ? global : global == null ? job.clip() : global.and(job.clip());
         capture(player, job.world(), reads, protect, filter, progress, context -> {
             progress.phase("waiting for a free worker", 0);
-            workers.execute(() -> {
+            enqueue(progress, () -> {
                 ChangeSet changes;
                 try {
                     progress.phase("computing", 0);
@@ -191,7 +226,9 @@ public final class Engine {
                     cancel();
                     return;
                 }
-                subtitle(player, label + ": " + progress.describe(), NamedTextColor.AQUA, 25);
+                int place = place(progress);
+                subtitle(player, label + ": " + (place > 0 ? inLine(place) : progress.describe()),
+                        NamedTextColor.AQUA, 25);
             }
         }.runTaskTimer(trowel.plugin(), 4L, 5L);
     }
@@ -235,7 +272,7 @@ public final class Engine {
         BukkitTask ticker = showProgress(player, session, label, progress);
         capture(player, world, reads, false, null, progress, context -> {
             progress.phase("waiting for a free worker", 0);
-            workers.execute(() -> {
+            enqueue(progress, () -> {
                 T result;
                 try {
                     progress.phase("reading", 0);
@@ -676,6 +713,112 @@ public final class Engine {
         }
     }
 
+    // ------------------------------------------------------------------ biomes
+
+    /**
+     * Sets the biome of the 4x4x4 cells the box touches (the polygon's, when there is one), then
+     * resends the changed chunks so that grass, leaves, water and sky change colour at once.
+     *
+     * <p>Biomes are stored per cell: a cell at the edge of the selection changes whole, so up to 3
+     * blocks past it (the box is already cropped to the buildable area). Chunks load asynchronously
+     * first; a cell counts as a block against the size limit.</p>
+     */
+    public void setBiome(Player player, World world, Box box, Polygon polygon, Biome biome) {
+        Session session = trowel.session(player);
+        if (session.isBusy()) {
+            Chat.error(player, "An operation is already running.");
+            return;
+        }
+        int limit = trowel.settings().maxBlocks(player);
+        LongArrayList cells = new LongArrayList();
+        for (int cx = box.minX() >> 2; cx <= box.maxX() >> 2; cx++) {
+            for (int cz = box.minZ() >> 2; cz <= box.maxZ() >> 2; cz++) {
+                int x = cx << 2;
+                int z = cz << 2;
+                if (polygon != null && !touches(polygon, box, x, z)) {
+                    continue;
+                }
+                for (int cy = box.minY() >> 2; cy <= box.maxY() >> 2; cy++) {
+                    int y = cy << 2;
+                    if (cells.size() >= limit) {
+                        Chat.error(player, "Set biome: too many cells, the limit is " + limit
+                                + " (a cell is 4x4x4 blocks). Shrink the selection.");
+                        return;
+                    }
+                    cells.add(Keys.pack(x, y, z));
+                }
+            }
+        }
+        long chunkCount = (long) ((box.maxX() >> 4) - (box.minX() >> 4) + 1) * ((box.maxZ() >> 4) - (box.minZ() >> 4) + 1);
+        if (chunkCount > trowel.settings().maxChunks(player)) {
+            Chat.error(player, "Area too large: " + chunkCount + " chunks, the maximum is "
+                    + trowel.settings().maxChunks(player) + ".");
+            return;
+        }
+        session.setBusy(true);
+        java.util.List<CompletableFuture<?>> loads = new java.util.ArrayList<>();
+        for (int cx = box.minX() >> 4; cx <= box.maxX() >> 4; cx++) {
+            for (int cz = box.minZ() >> 4; cz <= box.maxZ() >> 4; cz++) {
+                loads.add(world.getChunkAtAsync(cx, cz));
+            }
+        }
+        CompletableFuture.allOf(loads.toArray(CompletableFuture[]::new)).whenComplete((done, error) -> onMain(() -> {
+            session.setBusy(false);
+            if (error != null || Bukkit.getWorld(world.getUID()) == null) {
+                if (error != null) {
+                    trowel.plugin().getLogger().log(Level.WARNING, "Set biome failed", error);
+                }
+                Chat.error(player, "Set biome: the chunks could not be loaded, nothing was changed.");
+                return;
+            }
+            Batch run = new Batch(world.getUID(), null, Bukkit.getCurrentTick(), "Set biome");
+            for (long key : cells) {
+                Biome before = world.getBiome(Keys.x(key), Keys.y(key), Keys.z(key));
+                if (!before.equals(biome)) {
+                    run.biomesBefore.put(key, before);
+                    run.biomesAfter.put(key, biome);
+                }
+            }
+            if (run.isEmpty()) {
+                Chat.info(player, "Set biome: nothing to change.");
+                return;
+            }
+            writeBiomes(world, run.biomesAfter);
+            trowel.host().changed(world, false);
+            record(session, run);
+            subtitle(player, "Set biome: " + run.biomesAfter.size() + " cells", NamedTextColor.GREEN, 30);
+            Chat.info(player, "Set biome: ", run.biomesAfter.size() + " cells of 4x4x4");
+            Chat.hint(player, "//undo to go back.");
+            trowel.hud().flash(player, world, run.bounds());
+        }));
+    }
+
+    /** A column of the cell starting at x, z lies in the box and in the polygon. */
+    private static boolean touches(Polygon polygon, Box box, int x, int z) {
+        for (int dx = 0; dx < 4; dx++) {
+            for (int dz = 0; dz < 4; dz++) {
+                if (box.contains(x + dx, box.minY(), z + dz) && polygon.contains(x + dx, z + dz)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Sets these biome cells and resends their chunks to the players who see them. */
+    private static void writeBiomes(World world, Long2ObjectOpenHashMap<Biome> biomes) {
+        LongOpenHashSet chunks = new LongOpenHashSet();
+        biomes.forEach((key, biome) -> {
+            int x = Keys.x(key);
+            int z = Keys.z(key);
+            world.setBiome(x, Keys.y(key), z, biome);
+            chunks.add(Views.chunkKey(x >> 4, z >> 4));
+        });
+        for (long chunk : chunks) {
+            world.refreshChunk((int) (chunk >> 32), (int) chunk);
+        }
+    }
+
     // --------------------------------------------------------------- undo/redo
 
     public void undo(Player player, int times) {
@@ -729,6 +872,7 @@ public final class Engine {
             params.forEach((key, values) -> markers.write(world, key, values));
             swapEntities(world, undo ? batch.entitiesAdded : batch.entitiesRemoved,
                     undo ? batch.entitiesRemoved : batch.entitiesAdded);
+            writeBiomes(world, undo ? batch.biomesBefore : batch.biomesAfter);
             trowel.host().changed(world, !params.isEmpty());
             session.setBusy(false);
             session.setRunning(null);
@@ -738,7 +882,7 @@ public final class Engine {
                 to.removeLast();
             }
             Chat.info(player, label + ": ", batch.size() + " blocks");
-            Box bounds = Batch.bounds(blocks.isEmpty() ? params.keySet() : blocks.keySet());
+            Box bounds = batch.bounds();
             if (bounds != null) {
                 trowel.hud().flash(player, world, bounds);
             }
@@ -780,18 +924,20 @@ public final class Engine {
             return;
         }
         LongOpenHashSet later = new LongOpenHashSet();
+        LongOpenHashSet laterBiomes = new LongOpenHashSet();
         for (Batch newer : list.subList(0, index - 1)) {
             if (newer.world.equals(target.world)) {
                 later.addAll(newer.after.keySet());
                 later.addAll(newer.paramsAfter.keySet());
+                laterBiomes.addAll(newer.biomesAfter.keySet());
             }
         }
         Batch part = new Batch(target.world, null, Bukkit.getCurrentTick(), "Undo of " + target.label);
-        moveInto(target, part, key -> !later.contains(key), false);
+        moveInto(target, part, key -> !later.contains(key), key -> !laterBiomes.contains(key), false);
         if (target.isEmpty() && target.paramsBefore.isEmpty()) {
             session.getUndo().remove(target);
         }
-        revert(player, session, part, later.isEmpty() ? null
+        revert(player, session, part, later.isEmpty() && laterBiomes.isEmpty() ? null
                 : "blocks touched since then are kept as they are.");
     }
 
@@ -839,6 +985,25 @@ public final class Engine {
      * ({@code older}), the oldest state wins for placing, the most recent for redoing.
      */
     static void moveInto(Batch from, Batch part, java.util.function.LongPredicate keep, boolean older) {
+        moveInto(from, part, keep, keep, older);
+    }
+
+    /** Same, biome cells being kept by {@code keepBiome}. */
+    static void moveInto(Batch from, Batch part, java.util.function.LongPredicate keep,
+                         java.util.function.LongPredicate keepBiome, boolean older) {
+        for (long key : from.biomesBefore.keySet().toLongArray()) {
+            if (!keepBiome.test(key)) {
+                continue;
+            }
+            if (older || !part.biomesBefore.containsKey(key)) {
+                part.biomesBefore.put(key, from.biomesBefore.get(key));
+            }
+            if (!part.biomesAfter.containsKey(key)) {
+                part.biomesAfter.put(key, from.biomesAfter.get(key));
+            }
+            from.biomesBefore.remove(key);
+            from.biomesAfter.remove(key);
+        }
         for (long key : from.before.keySet().toLongArray()) {
             if (!keep.test(key)) {
                 continue;
@@ -915,8 +1080,8 @@ public final class Engine {
 
     /** Places the previous state of a history part; it can then be redone with //redo. */
     private void revert(Player player, Session session, Batch part, String note) {
-        if (part.before.isEmpty() && part.paramsBefore.isEmpty() && part.entitiesAdded.isEmpty()
-                && part.entitiesRemoved.isEmpty()) {
+        if (part.before.isEmpty() && part.paramsBefore.isEmpty() && part.biomesBefore.isEmpty()
+                && part.entitiesAdded.isEmpty() && part.entitiesRemoved.isEmpty()) {
             Chat.error(player, "Nothing to undo here.");
             return;
         }
@@ -938,16 +1103,20 @@ public final class Engine {
             MarkerSupport markers = trowel.host().markers();
             part.paramsBefore.forEach((key, values) -> markers.write(world, key, values));
             swapEntities(world, part.entitiesAdded, part.entitiesRemoved);
+            writeBiomes(world, part.biomesBefore);
             trowel.host().changed(world, !part.paramsBefore.isEmpty());
             session.setBusy(false);
             session.setRunning(null);
             session.getRedo().push(part);
-            Chat.info(player, part.label + ": ", Progress.blocks(part.before.size()));
+            Chat.info(player, part.label + ": ", part.before.isEmpty() && part.paramsBefore.isEmpty()
+                    ? part.biomesBefore.size() + " biome cells" : Progress.blocks(part.before.size()));
             if (note != null) {
                 Chat.hint(player, note);
             }
             Chat.hint(player, "//redo to go back.");
-            Box bounds = Batch.bounds(blocks.isEmpty() ? part.paramsBefore.keySet() : blocks.keySet());
+            Box bounds = !blocks.isEmpty() || !part.paramsBefore.isEmpty()
+                    ? Batch.bounds(blocks.isEmpty() ? part.paramsBefore.keySet() : blocks.keySet())
+                    : Batch.biomeBounds(part.biomesBefore.keySet());
             if (bounds != null) {
                 trowel.hud().flash(player, world, bounds);
             }

@@ -1,7 +1,7 @@
 package com.stackmc.trowel.engine;
 
 import com.stackmc.trowel.api.Box;
-import com.stackmc.trowel.geom.Polygon;
+import com.stackmc.trowel.geom.Region;
 import com.stackmc.trowel.geom.Transform;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -31,15 +31,15 @@ public record EntityCopy(double x, double y, double z, float yaw, float pitch, i
     public record Live(UUID id, EntityCopy copy) {
     }
 
-    /** The entities whose feet are in the box (and the polygon), players aside. Main thread. */
-    public static List<Live> capture(World world, Box box, Polygon polygon) {
+    /** The entities whose feet are in the box (and the region), players aside. Main thread. */
+    public static List<Live> capture(World world, Box box, Region region) {
         List<Live> out = new ArrayList<>();
         BoundingBox area = new BoundingBox(box.minX(), box.minY(), box.minZ(), box.maxX() + 1, box.maxY() + 1,
                 box.maxZ() + 1);
         for (Entity entity : world.getNearbyEntities(area)) {
             Location at = entity.getLocation();
             if (entity instanceof Player || !area.contains(at.toVector())
-                    || (polygon != null && !polygon.contains(at.getBlockX(), at.getBlockZ()))) {
+                    || (region != null && !region.contains(at.getBlockX(), at.getBlockY(), at.getBlockZ()))) {
                 continue;
             }
             byte[] data;
