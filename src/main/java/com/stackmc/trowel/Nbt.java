@@ -70,6 +70,8 @@ public final class Nbt {
     }
 
     private static Map<String, Object> compound(DataInput in, long[] left, int depth) throws IOException {
+        // What an empty map really takes: a list of millions of empty compounds stays within the budget.
+        spend(left, 128);
         Map<String, Object> map = new LinkedHashMap<>();
         while (true) {
             int type = in.readUnsignedByte();

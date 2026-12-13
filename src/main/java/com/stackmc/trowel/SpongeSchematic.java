@@ -91,16 +91,14 @@ public final class SpongeSchematic {
             }
             byIndex[index] = entry.getKey();
         }
+        if (packed.length < volume) {
+            throw new IOException("damaged block data");
+        }
+        // Only the states the blocks use: each one is parsed on the main thread.
         List<String> palette = new ArrayList<>();
         int[] remap = new int[byIndex.length];
+        java.util.Arrays.fill(remap, -1);
         Map<String, Integer> seen = new HashMap<>();
-        for (int i = 0; i < byIndex.length; i++) {
-            String state = byIndex[i] == null ? AIR : byIndex[i];
-            remap[i] = seen.computeIfAbsent(state, k -> {
-                palette.add(k);
-                return palette.size() - 1;
-            });
-        }
 
         int[] cells = new int[(int) volume * 4];
         int at = 0;
@@ -119,6 +117,12 @@ public final class SpongeSchematic {
             if (value < 0 || value >= remap.length) {
                 throw new IOException("damaged block data");
             }
+            if (remap[value] < 0) {
+                remap[value] = seen.computeIfAbsent(byIndex[value] == null ? AIR : byIndex[value], k -> {
+                    palette.add(k);
+                    return palette.size() - 1;
+                });
+            }
             int x = i % width;
             int z = (i / width) % length;
             int y = i / (width * length);
@@ -132,7 +136,8 @@ public final class SpongeSchematic {
         Object tileList = blocks.containsKey("BlockEntities") ? blocks.get("BlockEntities") : s.get("TileEntities");
         for (Object element : Nbt.list(tileList)) {
             Map<String, Object> tile = Nbt.compound(element);
-            if (tile == null || !(tile.get("Pos") instanceof int[] pos) || pos.length != 3) {
+            if (tile == null || !(tile.get("Pos") instanceof int[] pos) || pos.length != 3
+                    || pos[0] < 0 || pos[0] >= width || pos[1] < 0 || pos[1] >= height || pos[2] < 0 || pos[2] >= length) {
                 continue;
             }
             Map<String, Object> nbt = new LinkedHashMap<>();
@@ -155,6 +160,9 @@ public final class SpongeSchematic {
             List<Object> pos = entity == null ? List.of() : Nbt.list(entity.get("Pos"));
             if (pos.size() != 3 || !(entity.get("Id") instanceof String id)) {
                 continue;
+            }
+            if (entities.size() >= SchematicLibrary.MAX_ENTITIES) {
+                throw new IOException("more than " + SchematicLibrary.MAX_ENTITIES + " entities");
             }
             Map<String, Object> nbt = new LinkedHashMap<>();
             Map<String, Object> inner = version >= 3 ? Nbt.compound(entity.get("Data")) : entity;
