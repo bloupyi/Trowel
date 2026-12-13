@@ -14,6 +14,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  * @param maxBlocks       blocks an operation may change
  * @param blocksPerTick   blocks placed per tick
  * @param undoSteps       undoable operations kept per player
+ * @param sessionKeepMinutes minutes a player's session (history, clipboard, selection) outlives a disconnect
  * @param maxChunks       chunks an operation may read
  * @param reach           reach of the wand and brushes, in blocks
  * @param maxBrushSize    largest brush radius
@@ -23,7 +24,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  * @param downloadPort    port of the schematic download server, 0: off
  * @param downloadUrl     public address of that server, empty: the server's own
  */
-public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, int maxChunks,
+public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, int sessionKeepMinutes, int maxChunks,
                               int reach, int maxBrushSize, int strokeTicks, Material wandMaterial,
                               boolean axiomEnabled, String axiomPermission, int downloadPort,
                               String downloadUrl) {
@@ -37,6 +38,7 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
                 clamp(yaml.getInt("limits.max-blocks", 50_000), 64, 5_000_000),
                 clamp(yaml.getInt("limits.blocks-per-tick", 8_192), 64, 200_000),
                 clamp(yaml.getInt("limits.undo-steps", 25), 1, 200),
+                clamp(yaml.getInt("limits.session-keep-minutes", 15), 0, 1440),
                 clamp(yaml.getInt("limits.max-chunks", 1_024), 1, 16_384),
                 clamp(yaml.getInt("tools.reach", 160), 8, 512),
                 clamp(yaml.getInt("tools.max-brush-size", 64), 1, 64),

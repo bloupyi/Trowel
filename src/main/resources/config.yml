@@ -11,6 +11,9 @@ limits:
   blocks-per-tick: 8192
   # Undoable operations kept per player.
   undo-steps: 25
+  # Minutes a player's history, clipboard and selection are kept after they disconnect: they
+  # find them again if they come back in time. 0 drops them at once.
+  session-keep-minutes: 15
   # Chunks (16x16) an operation may read.
   max-chunks: 1024
 
