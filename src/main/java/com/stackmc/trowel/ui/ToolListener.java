@@ -121,11 +121,11 @@ public final class ToolListener implements Listener {
             session.select(player.getWorld(), grown);
             Chat.info(player, "Selection expanded: ", grown.size() + " (" + grown.volume() + " blocks)");
         } else if (left) {
-            session.getPolygonPoints().clear();
+            session.resetShape();
             session.setPos1(block.getLocation());
             describe(player, session, "First corner: ", block);
         } else {
-            session.getPolygonPoints().clear();
+            session.resetShape();
             session.setPos2(block.getLocation());
             describe(player, session, "Second corner: ", block);
         }
@@ -141,10 +141,11 @@ public final class ToolListener implements Listener {
         session.setLastWandTick(now);
 
         boolean left = event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR;
+        String command = session.getShape() == Session.Shape.CONVEX ? "convex" : "poly";
         if (left && player.isSneaking()) {
-            trowel.commands().execute(player, "poly clear");
+            trowel.commands().execute(player, command + " clear");
         } else if (left) {
-            trowel.commands().execute(player, "poly undo");
+            trowel.commands().execute(player, command + " undo");
         } else {
             Block block = event.getClickedBlock();
             if (block == null) {
@@ -155,7 +156,7 @@ public final class ToolListener implements Listener {
                 Chat.bar(player, "No block in reach.", NamedTextColor.RED);
                 return;
             }
-            trowel.commands().execute(player, "poly add " + block.getX() + " " + block.getY() + " " + block.getZ());
+            trowel.commands().execute(player, command + " add " + block.getX() + " " + block.getY() + " " + block.getZ());
         }
     }
 

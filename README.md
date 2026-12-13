@@ -133,6 +133,9 @@ First steps:
 | `//selnear <radius> <mask>` | Selects what the mask selects around you |
 | `//count <mask>`, `//distr` | Count, block distribution |
 | `//poly`, `//poly add [x y z]`, `//poly undo`, `//poly clear` | Polygon wand; adds a point (your feet), removes the last, clears |
+| `//sel cyl [r] [h]`, `//sel sphere [r]` | Cylinder or sphere that fits in the selection, or around your feet with a radius |
+| `//sel convex`, `//convex add [x y z]`, `//convex undo`, `//convex clear` | Convex selection with the polygon wand; adds a point, removes the last, clears |
+| `//sel cuboid`, `//sel` | Back to a plain box; clears the selection |
 
 **The polygon wand** (`//poly`, a breeze rod) draws a polygon seen from above, up to 100 points:
 right click adds the aimed block, left click removes the last point, sneak + left click clears.
@@ -140,6 +143,12 @@ It closes by itself. The height goes from the lowest to the highest point: `//ex
 `//expand <n> up` to raise it, the polygon stays. Operations on the selection (`//set`, `//replace`,
 `//copy`, `//cut`, `//count`, sculpting...) only touch its inside; pushing a side (`//expand <n> east`,
 `//shift`) or clicking a corner with the axe makes it a box again.
+
+**Round and convex selections.** `//sel cyl` and `//sel sphere` turn the selection box into the cylinder
+or the sphere that fits in it (elliptic when the box is not square); they follow `//expand`, `//shift`
+and `//move`. `//sel convex` gives the polygon wand for points anywhere in space: the selection is the
+hull that wraps them (up to 100), and pushing a side makes it a box again. Every operation that works on
+the polygon works on them too, and `//sel cuboid` or a corner click goes back to a box.
 
 The **direction** is `me` (where you look, the default), `up`, `down`, `north`, `south`, `east`, `west`,
 or a diagonal: `northeast`, `northwest`, `southeast`, `southwest` (`ne`, `nw`, `se`, `sw`), or several joined

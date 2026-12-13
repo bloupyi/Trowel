@@ -102,9 +102,9 @@ final class LibraryCommands {
                     }
                     org.bukkit.World world = player.getWorld();
                     org.bukkit.block.Block origin = Commands.feet(player);
-                    com.stackmc.trowel.geom.Polygon polygon = trowel.session(player).polygon(world);
+                    com.stackmc.trowel.geom.Region shape = trowel.session(player).region(world);
                     trowel.engine().read(player, world, selection, "Copy",
-                            context -> Clipboard.copy(context, selection, polygon, world.getUID(), origin.getX(),
+                            context -> Clipboard.copy(context, selection, shape, world.getUID(), origin.getX(),
                                     origin.getY(), origin.getZ()),
                             clipboard -> {
                                 trowel.session(player).setClipboard(clipboard);

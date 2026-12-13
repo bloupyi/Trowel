@@ -5,7 +5,7 @@ import com.stackmc.trowel.api.MarkerSupport;
 import com.stackmc.trowel.api.ParamKind;
 import com.stackmc.trowel.api.Keys;
 import com.stackmc.trowel.geom.MarkerTransform;
-import com.stackmc.trowel.geom.Polygon;
+import com.stackmc.trowel.geom.Region;
 import com.stackmc.trowel.geom.Transform;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
@@ -83,10 +83,10 @@ public final class Clipboard {
     }
 
     /**
-     * Copies the box, relative to the given origin, only its columns inside {@code polygon} if not
+     * Copies the box, relative to the given origin, only its blocks inside {@code shape} if not
      * {@code null}. Off the main thread.
      */
-    public static Clipboard copy(EditContext context, Box box, Polygon polygon, UUID world, int originX, int originY,
+    public static Clipboard copy(EditContext context, Box box, Region shape, UUID world, int originX, int originY,
                                  int originZ) {
         Long2ObjectOpenHashMap<BlockData> cells = new Long2ObjectOpenHashMap<>();
         Long2ObjectOpenHashMap<Map<String, String>> params = new Long2ObjectOpenHashMap<>();
@@ -94,7 +94,7 @@ public final class Clipboard {
         for (int x = box.minX(); x <= box.maxX(); x++) {
             for (int y = box.minY(); y <= box.maxY(); y++) {
                 for (int z = box.minZ(); z <= box.maxZ(); z++) {
-                    if (polygon != null && !polygon.contains(x, z)) {
+                    if (shape != null && !shape.contains(x, y, z)) {
                         continue;
                     }
                     long relative = Keys.pack(x - originX, y - originY, z - originZ);
