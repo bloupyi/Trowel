@@ -197,6 +197,16 @@ public final class Hud {
         Box box = session.selection(world);
         if (box != null && session.polygonal(world)) {
             polygon(player, session.getPolygonPoints(), box);
+        } else if (box != null && session.getShape() == Session.Shape.CYLINDER) {
+            round(player, box, false);
+        } else if (box != null && session.getShape() == Session.Shape.SPHERE) {
+            round(player, box, true);
+        } else if (box != null && session.convex(world)) {
+            box(player, box, SELECTION);
+            java.util.List<Location> points = session.getConvexPoints();
+            for (int i = 0; i < points.size(); i++) {
+                cube(player, points.get(i), i == 0 ? FIRST : i == points.size() - 1 ? SECOND : POINT);
+            }
         } else {
             if (box != null) {
                 box(player, box, SELECTION);
@@ -319,6 +329,40 @@ public final class Hud {
             edge(player, ax, y2, az, bx, y2, bz, spacing, SELECTION);
             edge(player, ax, y1, az, ax, y2, az, spacing, SELECTION);
             cube(player, a, i == 0 ? FIRST : i == n - 1 ? SECOND : POINT);
+        }
+    }
+
+    /**
+     * The cylinder or sphere inscribed in the box: a cylinder by its bottom and top ellipses and
+     * four uprights, a sphere by its three great ellipses.
+     */
+    private void round(Player player, Box box, boolean sphere) {
+        double cx = box.minX() + box.width() / 2.0;
+        double cy = box.minY() + box.height() / 2.0;
+        double cz = box.minZ() + box.depth() / 2.0;
+        double ax = box.width() / 2.0;
+        double ay = box.height() / 2.0;
+        double az = box.depth() / 2.0;
+        int steps = Math.max(16, Math.min(MAX_EDGE_POINTS / 3, (int) (2 * Math.PI * Math.max(ax, az) / 0.5)));
+        for (int i = 0; i < steps; i++) {
+            double t = 2 * Math.PI * i / steps;
+            double c = Math.cos(t);
+            double s = Math.sin(t);
+            if (sphere) {
+                player.spawnParticle(Particle.DUST, cx + ax * c, cy, cz + az * s, 1, 0, 0, 0, 0, SELECTION);
+                player.spawnParticle(Particle.DUST, cx + ax * c, cy + ay * s, cz, 1, 0, 0, 0, 0, SELECTION);
+                player.spawnParticle(Particle.DUST, cx, cy + ay * s, cz + az * c, 1, 0, 0, 0, 0, SELECTION);
+            } else {
+                player.spawnParticle(Particle.DUST, cx + ax * c, box.minY(), cz + az * s, 1, 0, 0, 0, 0, SELECTION);
+                player.spawnParticle(Particle.DUST, cx + ax * c, box.maxY() + 1, cz + az * s, 1, 0, 0, 0, 0, SELECTION);
+            }
+        }
+        if (!sphere) {
+            double spacing = Math.max(0.5, 4 * box.height() / (double) MAX_EDGE_POINTS);
+            edge(player, cx - ax, box.minY(), cz, cx - ax, box.maxY() + 1, cz, spacing, SELECTION);
+            edge(player, cx + ax, box.minY(), cz, cx + ax, box.maxY() + 1, cz, spacing, SELECTION);
+            edge(player, cx, box.minY(), cz - az, cx, box.maxY() + 1, cz - az, spacing, SELECTION);
+            edge(player, cx, box.minY(), cz + az, cx, box.maxY() + 1, cz + az, spacing, SELECTION);
         }
     }
 
