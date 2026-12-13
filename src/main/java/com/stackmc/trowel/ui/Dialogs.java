@@ -185,7 +185,7 @@ public final class Dialogs implements Listener {
         }
         lines.add("Global mask: " + (session.getGlobalMask() == null ? "none" : session.getGlobalMask())
                 + "   Markers: " + (session.isEditMarkers() ? "editable" : "protected"));
-        lines.add("Limit: " + trowel.settings().maxBlocks() + " blocks per operation, inside the buildable area.");
+        lines.add("Limit: " + trowel.settings().maxBlocks(player) + " blocks per operation, inside the buildable area.");
         return lines;
     }
 
@@ -830,7 +830,7 @@ public final class Dialogs implements Listener {
         Session session = trowel.session(player);
         Box bounds = trowel.host().bounds(player, player.getWorld());
         Screen screen = new Screen(player, "Settings and help", () -> settings(player)).columns(2);
-        screen.line("Limit: " + trowel.settings().maxBlocks() + " blocks per operation, "
+        screen.line("Limit: " + trowel.settings().maxBlocks(player) + " blocks per operation, "
                 + trowel.settings().blocksPerTick() + " placed per tick, brushes up to "
                 + trowel.settings().maxBrushSize() + " radius.");
         if (bounds != null) {

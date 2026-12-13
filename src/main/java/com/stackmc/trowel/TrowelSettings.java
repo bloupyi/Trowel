@@ -3,6 +3,7 @@ package com.stackmc.trowel;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.permissions.Permissible;
+import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
@@ -11,10 +12,12 @@ import org.bukkit.plugin.java.JavaPlugin;
  * <p>They all serve the same purpose: an operation must never freeze the server or fill its
  * memory. Computing happens off the main thread, placing blocks does not: it is spread out.</p>
  *
- * @param maxBlocks       blocks an operation may change
+ * @param maxBlocks       blocks an operation may change, without a {@code trowel.limit.<n>}
  * @param blocksPerTick   blocks placed per tick
  * @param undoSteps       undoable operations kept per player
- * @param maxChunks       chunks an operation may read
+ * @param maxChunks       chunks an operation may read, without a {@code trowel.limit.chunks.<n>}
+ * @param hardMaxBlocks   blocks no permission goes past, bypass included
+ * @param hardMaxChunks   chunks no permission goes past, bypass included
  * @param reach           reach of the wand and brushes, in blocks
  * @param maxBrushSize    largest brush radius
  * @param strokeTicks     two brush strokes closer than this are undone together
@@ -24,6 +27,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  * @param downloadUrl     public address of that server, empty: the server's own
  */
 public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, int maxChunks,
+                              int hardMaxBlocks, int hardMaxChunks,
                               int reach, int maxBrushSize, int strokeTicks, Material wandMaterial,
                               boolean axiomEnabled, String axiomPermission, int downloadPort,
                               String downloadUrl) {
@@ -33,11 +37,15 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
         plugin.reloadConfig();
         FileConfiguration yaml = plugin.getConfig();
         Material wand = Material.matchMaterial(yaml.getString("wand.material", "WOODEN_AXE"));
+        int hardBlocks = clamp(yaml.getInt("limits.hard-max-blocks", 5_000_000), 64, 50_000_000);
+        int hardChunks = clamp(yaml.getInt("limits.hard-max-chunks", 16_384), 1, 65_536);
         return new TrowelSettings(
-                clamp(yaml.getInt("limits.max-blocks", 50_000), 64, 5_000_000),
+                clamp(yaml.getInt("limits.max-blocks", 50_000), 64, hardBlocks),
                 clamp(yaml.getInt("limits.blocks-per-tick", 8_192), 64, 200_000),
                 clamp(yaml.getInt("limits.undo-steps", 25), 1, 200),
-                clamp(yaml.getInt("limits.max-chunks", 1_024), 1, 16_384),
+                clamp(yaml.getInt("limits.max-chunks", 1_024), 1, hardChunks),
+                hardBlocks,
+                hardChunks,
                 clamp(yaml.getInt("tools.reach", 160), 8, 512),
                 clamp(yaml.getInt("tools.max-brush-size", 64), 1, 64),
                 clamp(yaml.getInt("tools.stroke-ticks", 30), 0, 400),
@@ -48,15 +56,44 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
                 yaml.getString("download.url", ""));
     }
 
-    /** Lets a player go past {@code max-blocks} and {@code max-chunks}. */
+    /** Raises both limits to {@code hard-max-blocks} and {@code hard-max-chunks}. */
     public static final String BYPASS_LIMIT = "trowel.bypass.limit";
+    /** {@code trowel.limit.200000}: blocks an operation may change. */
+    public static final String BLOCK_LIMIT = "trowel.limit.";
+    /** {@code trowel.limit.chunks.4096}: chunks an operation may read. */
+    public static final String CHUNK_LIMIT = "trowel.limit.chunks.";
 
+    /** The highest {@code trowel.limit.<n>} granted, else {@code max-blocks}; never past the hard cap. */
     public int maxBlocks(Permissible who) {
-        return who.hasPermission(BYPASS_LIMIT) ? Integer.MAX_VALUE : maxBlocks;
+        return limit(who, BLOCK_LIMIT, maxBlocks, hardMaxBlocks);
     }
 
     public int maxChunks(Permissible who) {
-        return who.hasPermission(BYPASS_LIMIT) ? Integer.MAX_VALUE : maxChunks;
+        return limit(who, CHUNK_LIMIT, maxChunks, hardMaxChunks);
+    }
+
+    private static int limit(Permissible who, String prefix, int fallback, int hard) {
+        if (who.hasPermission(BYPASS_LIMIT)) {
+            return hard;
+        }
+        long best = -1;
+        for (PermissionAttachmentInfo info : who.getEffectivePermissions()) {
+            long value = granted(info.getPermission(), info.getValue(), prefix);
+            best = Math.max(best, value);
+        }
+        return (int) Math.min(hard, best < 0 ? fallback : best);
+    }
+
+    /** The number of {@code prefix<n>} if granted, else -1. */
+    static long granted(String permission, boolean value, String prefix) {
+        if (!value || !permission.startsWith(prefix)) {
+            return -1;
+        }
+        String tail = permission.substring(prefix.length());
+        if (tail.isEmpty() || tail.length() > 12 || !tail.chars().allMatch(Character::isDigit)) {
+            return -1;
+        }
+        return Long.parseLong(tail);
     }
 
     private static int clamp(int value, int min, int max) {

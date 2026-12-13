@@ -35,6 +35,8 @@ mvn clean install
 | `limits.blocks-per-tick` | 8192 | Blocks placed per tick |
 | `limits.undo-steps` | 25 | Undoable operations kept per player |
 | `limits.max-chunks` | 1024 | Chunks an operation may read |
+| `limits.hard-max-blocks` | 5000000 | Blocks no permission goes past, bypass included |
+| `limits.hard-max-chunks` | 16384 | Chunks no permission goes past, bypass included |
 | `tools.reach` | 160 | Reach of the wand and brushes, in blocks |
 | `tools.max-brush-size` | 64 | Largest brush radius |
 | `tools.stroke-ticks` | 30 | Brush strokes closer than this are undone together |
@@ -50,6 +52,13 @@ mvn clean install
 |------------|---------|---------|
 | `trowel.use` | op | Every `//` command, `/trowel`, the wand and brushes |
 | `trowel.library.admin` | op | Overwrite or delete anyone's schematics |
+| `trowel.limit.<n>` | - | Blocks an operation may change, e.g. `trowel.limit.200000`, instead of `limits.max-blocks` (highest granted wins, can also lower it) |
+| `trowel.limit.chunks.<n>` | - | Chunks an operation may read, instead of `limits.max-chunks` |
+| `trowel.bypass.limit` | op | Both limits at the hard caps |
+| `trowel.reload` | op | `/trowel reload`, and `/trowel limits <player>` |
+
+`/trowel limits` shows your effective limits. No permission goes past `limits.hard-max-blocks`
+and `limits.hard-max-chunks`.
 
 Where a host plugin governs a world, it decides on top of this permission (see below).
 
@@ -622,7 +631,8 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
   reason is in chat, nothing is placed, and you can start again right away.
 - Nothing is placed **outside the buildable area** set by the host plugin; the number of dropped
   blocks is reported.
-- An operation has a **block limit** (`limits.max-blocks`, 50,000 by default).
+- An operation has a **block limit** (`limits.max-blocks`, 50,000 by default, or
+  `trowel.limit.<n>`); `/trowel limits` shows yours.
 - **Markers** are never overwritten, unless after `//markers edit`.
 
 ### Axiom
