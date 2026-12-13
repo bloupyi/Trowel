@@ -1,10 +1,13 @@
 package com.stackmc.trowel;
 
+import com.moulberry.axiom.AxiomConstants;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.List;
 
 /**
  * Trowel's limits, read from {@code config.yml}.
@@ -22,15 +25,18 @@ import org.bukkit.plugin.java.JavaPlugin;
  * @param reach           reach of the wand and brushes, in blocks
  * @param maxBrushSize    largest brush radius
  * @param strokeTicks     two brush strokes closer than this are undone together
- * @param axiomEnabled    Axiom active wherever Trowel is, if AxiomPaper is installed
- * @param axiomPermission Axiom permission granted while the player may build
+ * @param axiomEnabled     Axiom active wherever Trowel is
+ * @param axiomProtocolVersion    Axiom API version expected from the mod
+ * @param axiomUnsupportedVersion kick, warn or ignore a mod on another API version
+ * @param axiomPermissions Axiom permissions granted while the player may build
  * @param downloadPort    port of the schematic download server, 0: off
  * @param downloadUrl     public address of that server, empty: the server's own
  */
 public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, int sessionKeepMinutes, int maxChunks,
                               int hardMaxBlocks, int hardMaxChunks,
                               int reach, int maxBrushSize, int strokeTicks, Material wandMaterial,
-                              boolean axiomEnabled, String axiomPermission, int downloadPort,
+                              boolean axiomEnabled, List<String> axiomPermissions, int axiomProtocolVersion,
+                              String axiomUnsupportedVersion, int downloadPort,
                               String downloadUrl) {
 
     public static TrowelSettings load(JavaPlugin plugin) {
@@ -53,7 +59,10 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
                 clamp(yaml.getInt("tools.stroke-ticks", 30), 0, 400),
                 wand == null || wand.isBlock() ? Material.WOODEN_AXE : wand,
                 yaml.getBoolean("axiom.enabled", true),
-                yaml.getString("axiom.permission", "axiom.default"),
+                yaml.isList("axiom.permission") ? List.copyOf(yaml.getStringList("axiom.permission"))
+                        : List.of(yaml.getString("axiom.permission", "axiom.default")),
+                clamp(yaml.getInt("axiom.protocol-version", AxiomConstants.API_VERSION), 1, 1000),
+                unsupported(yaml.getString("axiom.unsupported-version", "warn")),
                 clamp(yaml.getInt("download.port", 8125), 0, 65535),
                 yaml.getString("download.url", ""));
     }
@@ -96,6 +105,10 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
             return -1;
         }
         return Long.parseLong(tail);
+    }
+
+    private static String unsupported(String value) {
+        return value != null && List.of("kick", "warn", "ignore").contains(value.toLowerCase()) ? value.toLowerCase() : "warn";
     }
 
     private static int clamp(int value, int min, int max) {

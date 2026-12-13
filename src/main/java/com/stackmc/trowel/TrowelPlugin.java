@@ -65,7 +65,7 @@ public final class TrowelPlugin extends JavaPlugin {
         });
     }
 
-    private static void copy(Path source, Path target) throws IOException {
+    public static void copy(Path source, Path target) throws IOException {
         if (!Files.isDirectory(source)) {
             Files.createDirectories(target.getParent());
             Files.copy(source, target, StandardCopyOption.COPY_ATTRIBUTES);

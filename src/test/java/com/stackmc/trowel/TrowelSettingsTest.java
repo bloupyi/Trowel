@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -15,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class TrowelSettingsTest {
 
     private static final TrowelSettings SETTINGS = new TrowelSettings(50_000, 8_192, 25, 15, 1_024, 5_000_000, 16_384,
-            160, 64, 30, Material.WOODEN_AXE, true, "axiom.default", 0, "");
+            160, 64, 30, Material.WOODEN_AXE, true, List.of("axiom.default"), 10, "warn", 0, "");
 
     private static Permissible with(Map<String, Boolean> permissions) {
         Permissible[] self = new Permissible[1];
