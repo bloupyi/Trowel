@@ -33,8 +33,10 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -60,14 +62,16 @@ public final class Engine {
     private final Trowel trowel;
     /**
      * Where operations compute. Bounded: ten builders running heavy operations at once wait their
-     * turn instead of taking every core from the server.
+     * turn instead of taking every core from the server, and two cores stay for the server itself.
      */
     private final ExecutorService workers;
+    /** Operations handed to {@link #workers} that have not started yet, oldest first. */
+    private final Queue<Progress> waiting = new ConcurrentLinkedQueue<>();
 
     public Engine(Trowel trowel) {
         this.trowel = trowel;
         AtomicInteger count = new AtomicInteger();
-        int threads = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
         this.workers = Executors.newFixedThreadPool(threads, task -> {
             Thread thread = new Thread(task, "Trowel compute " + count.incrementAndGet());
             thread.setDaemon(true);
@@ -79,6 +83,35 @@ public final class Engine {
     /** Stops computing: operations under way are dropped, nothing they computed is placed. */
     public void shutdown() {
         workers.shutdownNow();
+        waiting.clear();
+    }
+
+    /** Computes off the main thread once a worker is free; until then the subtitle shows the place in line. */
+    private void enqueue(Progress progress, Runnable task) {
+        waiting.add(progress);
+        workers.execute(() -> {
+            waiting.remove(progress);
+            task.run();
+        });
+    }
+
+    /** 1 for the next operation to start, 0 if it is not waiting. */
+    private int place(Progress progress) {
+        int place = 1;
+        for (Progress other : waiting) {
+            if (other == progress) {
+                return place;
+            }
+            place++;
+        }
+        return 0;
+    }
+
+    /** {@code waiting (2nd in line)}. */
+    static String inLine(int place) {
+        int last = place % 10;
+        String suffix = place % 100 / 10 == 1 || last == 0 || last > 3 ? "th" : last == 1 ? "st" : last == 2 ? "nd" : "rd";
+        return "waiting (" + place + suffix + " in line)";
     }
 
     @FunctionalInterface
@@ -154,7 +187,7 @@ public final class Engine {
         Mask filter = job.clip() == null ? global : global == null ? job.clip() : global.and(job.clip());
         capture(player, job.world(), reads, protect, filter, progress, context -> {
             progress.phase("waiting for a free worker", 0);
-            workers.execute(() -> {
+            enqueue(progress, () -> {
                 ChangeSet changes;
                 try {
                     progress.phase("computing", 0);
@@ -193,7 +226,9 @@ public final class Engine {
                     cancel();
                     return;
                 }
-                subtitle(player, label + ": " + progress.describe(), NamedTextColor.AQUA, 25);
+                int place = place(progress);
+                subtitle(player, label + ": " + (place > 0 ? inLine(place) : progress.describe()),
+                        NamedTextColor.AQUA, 25);
             }
         }.runTaskTimer(trowel.plugin(), 4L, 5L);
     }
@@ -237,7 +272,7 @@ public final class Engine {
         BukkitTask ticker = showProgress(player, session, label, progress);
         capture(player, world, reads, false, null, progress, context -> {
             progress.phase("waiting for a free worker", 0);
-            workers.execute(() -> {
+            enqueue(progress, () -> {
                 T result;
                 try {
                     progress.phase("reading", 0);
