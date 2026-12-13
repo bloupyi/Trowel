@@ -83,6 +83,7 @@ public final class Trowel implements TrowelApi {
     private PaletteStore palettes;
     private PaletteStore patterns;
     private PaletteStore masks;
+    private PaletteStore formulas;
     private SchematicLibrary library;
     private SchematicDownloads downloads;
     private PaletteEditor paletteEditor;
@@ -118,6 +119,7 @@ public final class Trowel implements TrowelApi {
         palettes = new PaletteStore(plugin);
         patterns = PaletteStore.patterns(plugin);
         masks = PaletteStore.masks(plugin);
+        formulas = PaletteStore.formulas(plugin);
         library = new SchematicLibrary(plugin);
         downloads = new SchematicDownloads(plugin);
         downloads.start(settings);
