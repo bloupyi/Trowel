@@ -68,6 +68,10 @@ Where a host plugin governs a world, it decides on top of this permission (see b
 `schematics/` (the shared library). When Trowel first starts next to a Celeste install that still
 has the old embedded data (`truelle.yml`, `truelle-palettes/`...), it copies it over once.
 
+`audit/` keeps one file a day (`2026-12-13.log`), apart from the server log: every Trowel command
+typed, with where the player stood, and every edit, undo and redo with its player, world, box and
+block count. Brush strokes name their brush (`tool=brush:<slot>:<type>`).
+
 ---
 
 ## Contents

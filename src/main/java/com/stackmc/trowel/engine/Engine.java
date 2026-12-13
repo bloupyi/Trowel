@@ -517,6 +517,7 @@ public final class Engine {
         record(session, run);
 
         int count = run.size();
+        trowel.audit().change(player, "edit", job.label(), job.stroke(), world, run.bounds(), count, cancelled);
         if (job.stroke() == null) {
             String done = job.label() + ": " + Progress.blocks(count) + (cancelled ? " (cancelled while placing)" : "");
             subtitle(player, done, cancelled ? NamedTextColor.GOLD : NamedTextColor.GREEN, 30);
@@ -786,6 +787,7 @@ public final class Engine {
             writeBiomes(world, run.biomesAfter);
             trowel.host().changed(world, false);
             record(session, run);
+            trowel.audit().change(player, "edit", "Set biome", null, world, run.bounds(), run.biomesAfter.size(), false);
             subtitle(player, "Set biome: " + run.biomesAfter.size() + " cells", NamedTextColor.GREEN, 30);
             Chat.info(player, "Set biome: ", run.biomesAfter.size() + " cells of 4x4x4");
             Chat.hint(player, "//undo to go back.");
@@ -883,6 +885,8 @@ public final class Engine {
             }
             Chat.info(player, label + ": ", batch.size() + " blocks");
             Box bounds = batch.bounds();
+            trowel.audit().change(player, undo ? "undo" : "redo", batch.label(), batch.stroke(), world,
+                    bounds, batch.size(), progress.cancelled());
             if (bounds != null) {
                 trowel.hud().flash(player, world, bounds);
             }
@@ -1110,6 +1114,10 @@ public final class Engine {
             session.getRedo().push(part);
             Chat.info(player, part.label + ": ", part.before.isEmpty() && part.paramsBefore.isEmpty()
                     ? part.biomesBefore.size() + " biome cells" : Progress.blocks(part.before.size()));
+            trowel.audit().change(player, "undo", part.label, null, world,
+                    blocks.isEmpty() && part.paramsBefore.isEmpty() ? Batch.biomeBounds(part.biomesBefore.keySet())
+                            : Batch.bounds(blocks.isEmpty() ? part.paramsBefore.keySet() : blocks.keySet()),
+                    Math.max(part.before.size(), part.paramsBefore.size()), progress.cancelled());
             if (note != null) {
                 Chat.hint(player, note);
             }

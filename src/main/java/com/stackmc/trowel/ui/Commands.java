@@ -168,6 +168,7 @@ public final class Commands {
                 sender.sendMessage("Trowel only works in game.");
                 return true;
             }
+            trowel.audit().command(player, "/" + label + (args.length == 0 ? "" : " " + String.join(" ", args)));
             if (action == null) {
                 if (args.length == 0) {
                     help(player);
