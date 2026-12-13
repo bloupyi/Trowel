@@ -185,7 +185,7 @@ public final class Dialogs implements Listener {
         }
         lines.add("Global mask: " + (session.getGlobalMask() == null ? "none" : session.getGlobalMask())
                 + "   Markers: " + (session.isEditMarkers() ? "editable" : "protected"));
-        lines.add("Limit: " + trowel.settings().maxBlocks() + " blocks per operation, inside the buildable area.");
+        lines.add("Limit: " + trowel.settings().maxBlocks(player) + " blocks per operation, inside the buildable area.");
         return lines;
     }
 
@@ -198,8 +198,7 @@ public final class Dialogs implements Listener {
         if (box == null) {
             screen.line("No selection. Wand: left click and right click, from afar too.");
         } else {
-            screen.line((session.polygonal(player.getWorld()) ? "Polygon of " + session.getPolygonPoints().size()
-                    + " points: " : "Selection: ") + box.size() + " (" + trowel.commands().volume(player, box) + " blocks)");
+            screen.line(session.describe(player.getWorld()) + ": " + box.size() + " (" + trowel.commands().volume(player, box) + " blocks)");
             screen.line("From " + box.minX() + " " + box.minY() + " " + box.minZ() + " to "
                     + box.maxX() + " " + box.maxY() + " " + box.maxZ());
         }
@@ -213,6 +212,10 @@ public final class Dialogs implements Listener {
                 .stay("Debug stick", "//debugstick: changes block states, without op", in -> "debugstick")
                 .stay("Polygon point: my feet", "//poly add", in -> "poly add")
                 .stay("Polygon: remove last point", "//poly undo", in -> "poly undo")
+                .stay("Cylinder", "//sel cyl: the cylinder that fits in the selection", in -> "sel cyl")
+                .stay("Sphere", "//sel sphere: the sphere that fits in the selection", in -> "sel sphere")
+                .stay("Convex", "//sel convex: the polygon wand wraps a hull around its points", in -> "sel convex")
+                .stay("Box", "//sel cuboid: the whole box again", in -> "sel cuboid")
                 .stay("Corner 1: my feet", "//pos1", in -> "pos1")
                 .stay("Corner 2: my feet", "//pos2", in -> "pos2")
                 .stay("Corner 1: aimed block", "//hpos1", in -> "hpos1")
@@ -830,7 +833,7 @@ public final class Dialogs implements Listener {
         Session session = trowel.session(player);
         Box bounds = trowel.host().bounds(player, player.getWorld());
         Screen screen = new Screen(player, "Settings and help", () -> settings(player)).columns(2);
-        screen.line("Limit: " + trowel.settings().maxBlocks() + " blocks per operation, "
+        screen.line("Limit: " + trowel.settings().maxBlocks(player) + " blocks per operation, "
                 + trowel.settings().blocksPerTick() + " placed per tick, brushes up to "
                 + trowel.settings().maxBrushSize() + " radius.");
         if (bounds != null) {

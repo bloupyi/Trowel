@@ -117,6 +117,31 @@ class HistoryTest {
     }
 
     @Test
+    @DisplayName("Biome cells move with the history on their own predicate, and keep a batch alive")
+    void moveIntoCarriesBiomes() {
+        // Biome's constants need a server: the cells are checked by key, with no value.
+        long kept = Keys.pack(0, 0, 0);
+        long later = Keys.pack(4, 0, 0);
+        Batch batch = new Batch(WORLD, null, 0, "Set biome");
+        for (long key : new long[]{kept, later}) {
+            batch.biomesBefore.put(key, null);
+            batch.biomesAfter.put(key, null);
+        }
+        assertFalse(batch.isEmpty());
+        assertEquals(new com.stackmc.trowel.api.Box(0, 0, 0, 7, 3, 3), batch.bounds());
+
+        Batch part = new Batch(WORLD, null, 0, "Undo of Set biome");
+        Engine.moveInto(batch, part, k -> true, k -> k != later, false);
+
+        assertTrue(part.biomesBefore.containsKey(kept));
+        assertTrue(part.biomesAfter.containsKey(kept));
+        assertFalse(part.biomesBefore.containsKey(later));
+        assertFalse(batch.biomesAfter.containsKey(kept));
+        assertTrue(batch.biomesAfter.containsKey(later));
+        assertFalse(batch.isEmpty());
+    }
+
+    @Test
     @DisplayName("A block placed again by the same operation forgets the data it was given")
     void changeSetDropsTileWhenReplaced() {
         ChangeSet changes = new ChangeSet();

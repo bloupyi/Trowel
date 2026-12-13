@@ -4,7 +4,8 @@
 
 limits:
   # Blocks a single operation may change. Beyond that it is refused: undoing it
-  # means keeping the previous state of every one of them.
+  # means keeping the previous state of every one of them. The permission
+  # trowel.limit.<n> (e.g. trowel.limit.200000) replaces it; the highest one granted wins.
   max-blocks: 50000
   # Blocks placed per tick. Computing happens off the main thread, placing does
   # not: it is spread out so the server never freezes.
@@ -14,8 +15,12 @@ limits:
   # Minutes a player's history, clipboard and selection are kept after they disconnect: they
   # find them again if they come back in time. 0 drops them at once.
   session-keep-minutes: 15
-  # Chunks (16x16) an operation may read.
+  # Chunks (16x16) an operation may read. trowel.limit.chunks.<n> replaces it.
   max-chunks: 1024
+  # Caps no permission goes past, trowel.bypass.limit included: one command must never
+  # freeze the server or fill its memory.
+  hard-max-blocks: 5000000
+  hard-max-chunks: 16384
 
 tools:
   # Reach of the wand and brushes, in blocks.
