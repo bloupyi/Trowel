@@ -112,6 +112,24 @@ public final class Session {
         pos2 = new Location(world, box.maxX(), box.maxY(), box.maxZ());
     }
 
+    /** Shifts the selection with its shape: polygon and convex points follow. */
+    public void translate(World world, int dx, int dy, int dz) {
+        boolean polygonal = polygonal(world);
+        boolean convex = convex(world);
+        Box box = selection(world);
+        if (box == null) {
+            return;
+        }
+        select(world, box.shift(dx, dy, dz));
+        if (polygonal) {
+            polygonPoints.replaceAll(point -> point.clone().add(dx, dy, dz));
+        }
+        if (convex) {
+            convexPoints.replaceAll(point -> point.clone().add(dx, dy, dz));
+            hull = null;
+        }
+    }
+
     public void clearSelection() {
         pos1 = null;
         pos2 = null;

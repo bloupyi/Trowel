@@ -2,6 +2,7 @@ package com.stackmc.trowel.engine;
 
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.api.Keys;
+import com.stackmc.trowel.geom.Region;
 import com.stackmc.trowel.geom.Shapes;
 import com.stackmc.trowel.pattern.Mask;
 import com.stackmc.trowel.pattern.Pattern;
@@ -445,25 +446,40 @@ public final class RegionOps {
         return null;
     }
 
-    /** Moves the selection: the old place empties, markers follow with their settings. */
-    public static Engine.Compute move(Box box, int dx, int dy, int dz) {
+    /**
+     * Moves the selection: the old place empties, markers follow with their settings. Only the
+     * blocks of {@code region} move when it is not {@code null}.
+     */
+    public static Engine.Compute move(Box box, Region region, int dx, int dy, int dz) {
         return context -> {
             ChangeSet changes = context.changes();
-            each(context, box, (x, y, z) -> changes.set(x, y, z, context.air()));
-            each(context, box, (x, y, z) -> copyCell(context, changes, x, y, z, dx, dy, dz, false));
+            each(context, box, (x, y, z) -> {
+                if (region == null || region.contains(x, y, z)) {
+                    changes.set(x, y, z, context.air());
+                }
+            });
+            each(context, box, (x, y, z) -> {
+                if (region == null || region.contains(x, y, z)) {
+                    copyCell(context, changes, x, y, z, dx, dy, dz, false);
+                }
+            });
             return changes;
         };
     }
 
-    /** Repeats the selection {@code count} times in this direction, stuck to itself. */
-    public static Engine.Compute stack(Box box, int count, int ux, int uy, int uz, boolean skipAir) {
+    /** Repeats the selection (its region, when not {@code null}) {@code count} times in this direction, stuck to itself. */
+    public static Engine.Compute stack(Box box, Region region, int count, int ux, int uy, int uz, boolean skipAir) {
         return context -> {
             ChangeSet changes = context.changes();
             for (int i = 1; i <= count; i++) {
                 int dx = ux * box.width() * i;
                 int dy = uy * box.height() * i;
                 int dz = uz * box.depth() * i;
-                each(context, box, (x, y, z) -> copyCell(context, changes, x, y, z, dx, dy, dz, skipAir));
+                each(context, box, (x, y, z) -> {
+                    if (region == null || region.contains(x, y, z)) {
+                        copyCell(context, changes, x, y, z, dx, dy, dz, skipAir);
+                    }
+                });
             }
             return changes;
         };
