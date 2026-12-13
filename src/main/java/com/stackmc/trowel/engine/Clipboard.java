@@ -37,6 +37,7 @@ public final class Clipboard {
     private final Long2ObjectOpenHashMap<BlockData> cells;
     private final Long2ObjectOpenHashMap<Map<String, String>> params;
     private final Long2ObjectOpenHashMap<BlockState> tiles;
+    private final List<EntityCopy> entities;
     private final Box bounds;
     private final UUID world;
     private final int originX;
@@ -44,11 +45,12 @@ public final class Clipboard {
     private final int originZ;
 
     private Clipboard(Long2ObjectOpenHashMap<BlockData> cells, Long2ObjectOpenHashMap<Map<String, String>> params,
-                      Long2ObjectOpenHashMap<BlockState> tiles, Box bounds, UUID world, int originX, int originY,
-                      int originZ) {
+                      Long2ObjectOpenHashMap<BlockState> tiles, List<EntityCopy> entities, Box bounds, UUID world,
+                      int originX, int originY, int originZ) {
         this.cells = cells;
         this.params = params;
         this.tiles = tiles;
+        this.entities = entities;
         this.bounds = bounds;
         this.world = world;
         this.originX = originX;
@@ -59,12 +61,26 @@ public final class Clipboard {
     /** A clipboard read from the library: it comes from no world. */
     public static Clipboard of(Long2ObjectOpenHashMap<BlockData> cells, Long2ObjectOpenHashMap<Map<String, String>> params,
                                Box bounds) {
-        return of(cells, params, new Long2ObjectOpenHashMap<>(), bounds);
+        return of(cells, params, new Long2ObjectOpenHashMap<>(), List.of(), bounds);
     }
 
     public static Clipboard of(Long2ObjectOpenHashMap<BlockData> cells, Long2ObjectOpenHashMap<Map<String, String>> params,
-                               Long2ObjectOpenHashMap<BlockState> tiles, Box bounds) {
-        return new Clipboard(cells, params, tiles, bounds, null, 0, 0, 0);
+                               Long2ObjectOpenHashMap<BlockState> tiles, List<EntityCopy> entities, Box bounds) {
+        return new Clipboard(cells, params, tiles, entities, bounds, null, 0, 0, 0);
+    }
+
+    /** Entities, by position relative to the origin. */
+    public List<EntityCopy> entities() {
+        return entities;
+    }
+
+    /** The same clipboard with these entities of the world, taken relative to its origin. */
+    public Clipboard withEntities(List<EntityCopy.Live> live) {
+        List<EntityCopy> relative = new ArrayList<>(live.size());
+        for (EntityCopy.Live entity : live) {
+            relative.add(entity.copy().shift(-originX, -originY, -originZ));
+        }
+        return new Clipboard(cells, params, tiles, relative, bounds, world, originX, originY, originZ);
     }
 
     /** Data of the blocks that have some (sign text, chest content...), by relative position. */
@@ -110,8 +126,8 @@ public final class Clipboard {
                 }
             }
         }
-        return new Clipboard(cells, params, tiles, box.shift(-originX, -originY, -originZ), world, originX, originY,
-                originZ);
+        return new Clipboard(cells, params, tiles, List.of(), box.shift(-originX, -originY, -originZ), world, originX,
+                originY, originZ);
     }
 
     /**
@@ -189,8 +205,12 @@ public final class Clipboard {
 
         int[] a = transform.apply(bounds.minX(), bounds.minY(), bounds.minZ());
         int[] b = transform.apply(bounds.maxX(), bounds.maxY(), bounds.maxZ());
-        return new Clipboard(turned, turnedParams, turnedTiles, new Box(a[0], a[1], a[2], b[0], b[1], b[2]),
-                world, originX, originY, originZ);
+        List<EntityCopy> turnedEntities = new ArrayList<>(entities.size());
+        for (EntityCopy entity : entities) {
+            turnedEntities.add(entity.transformed(transform));
+        }
+        return new Clipboard(turned, turnedParams, turnedTiles, turnedEntities,
+                new Box(a[0], a[1], a[2], b[0], b[1], b[2]), world, originX, originY, originZ);
     }
 
     /**
@@ -256,7 +276,12 @@ public final class Clipboard {
                 turned.put(key, linked);
             }
         }
-        return new Clipboard(turned, turnedParams, turnedTiles, boundsOf(turned), world, originX, originY, originZ);
+        List<EntityCopy> turnedEntities = new ArrayList<>(base.entities.size());
+        for (EntityCopy entity : base.entities) {
+            turnedEntities.add(entity.turned(rest));
+        }
+        return new Clipboard(turned, turnedParams, turnedTiles, turnedEntities, boundsOf(turned), world, originX,
+                originY, originZ);
     }
 
     /** Samples per side of a column when rotating: 5 x 5 points decide what it holds. */
@@ -556,6 +581,12 @@ public final class Clipboard {
 
     /** Places the clipboard, its origin at (x, y, z). */
     public void pasteInto(ChangeSet changes, MarkerSupport markers, int x, int y, int z, boolean skipAir) {
+        pasteInto(changes, markers, x, y, z, skipAir, true);
+    }
+
+    /** @param withEntities {@code false}: blocks only (a stamp brush does not multiply armor stands) */
+    public void pasteInto(ChangeSet changes, MarkerSupport markers, int x, int y, int z, boolean skipAir,
+                          boolean withEntities) {
         for (Long2ObjectMap.Entry<BlockData> entry : cells.long2ObjectEntrySet()) {
             BlockData data = entry.getValue();
             if (skipAir && data.getMaterial().isAir()) {
@@ -568,6 +599,11 @@ public final class Clipboard {
             Map<String, String> values = params.get(key);
             if (values != null) {
                 changes.params(target, values);
+            }
+        }
+        if (withEntities) {
+            for (EntityCopy entity : entities) {
+                changes.entity(entity.shift(x, y, z));
             }
         }
     }
@@ -589,7 +625,7 @@ public final class Clipboard {
                 carrying.put(entry.getLongKey(), NamedMarkers.carrying(data, entry.getValue()));
             }
         }
-        return new Clipboard(carrying, params, tiles, bounds, world, originX, originY, originZ);
+        return new Clipboard(carrying, params, tiles, entities, bounds, world, originX, originY, originZ);
     }
 
     /** The clipboard repeated forever, like tiling: for the {@code #clipboard} pattern. */

@@ -32,6 +32,9 @@ public final class Batch {
     /** Data of the blocks that have some (sign text, chest content...), before and after. */
     final Long2ObjectOpenHashMap<BlockState> tilesBefore = new Long2ObjectOpenHashMap<>();
     final Long2ObjectOpenHashMap<BlockState> tilesAfter = new Long2ObjectOpenHashMap<>();
+    /** Entities the operation put in the world (undo removes them) and took out of it (undo brings them back). */
+    final java.util.List<EntityCopy.Live> entitiesAdded = new java.util.ArrayList<>();
+    final java.util.List<EntityCopy.Live> entitiesRemoved = new java.util.ArrayList<>();
 
     Batch(UUID world, String stroke, int tick, String label) {
         this.world = world;
@@ -63,7 +66,7 @@ public final class Batch {
     }
 
     boolean isEmpty() {
-        return after.isEmpty() && paramsAfter.isEmpty();
+        return after.isEmpty() && paramsAfter.isEmpty() && entitiesAdded.isEmpty() && entitiesRemoved.isEmpty();
     }
 
     /** Adds a following brush stroke: the oldest before state wins, the newest after state too. */

@@ -2,6 +2,7 @@ package com.stackmc.trowel;
 
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.api.Keys;
+import com.stackmc.trowel.engine.EntityCopy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,7 +35,8 @@ class SchematicFormatTest {
         int[] cells = {-2, 0, -3, 0, 4, 5, 1, 1};
         byte[] sign = {1, 2, 3, 4};
         SchematicLibrary.write(file, bounds, List.of("minecraft:air", "minecraft:oak_sign[rotation=4]"), cells,
-                Map.of(Keys.pack(4, 5, 1), Map.of("dir", "east")), Map.of(Keys.pack(4, 5, 1), sign));
+                Map.of(Keys.pack(4, 5, 1), Map.of("dir", "east")), Map.of(Keys.pack(4, 5, 1), sign),
+                List.of(new EntityCopy(1.5, 2, -0.25, 90, 10, EntityCopy.IDENTITY, new byte[]{9, 8})));
 
         SchematicLibrary.Raw raw = SchematicLibrary.read(file);
         assertEquals(bounds, raw.bounds());
@@ -45,6 +47,12 @@ class SchematicFormatTest {
         assertEquals(1, raw.tiles().size());
         assertArrayEquals(new long[]{4, 5, 1}, raw.tiles().keySet().iterator().next());
         assertArrayEquals(sign, raw.tiles().values().iterator().next());
+        assertEquals(1, raw.entities().size());
+        EntityCopy entity = raw.entities().getFirst();
+        assertEquals(-0.25, entity.z());
+        assertEquals(90f, entity.yaw());
+        assertArrayEquals(EntityCopy.IDENTITY, entity.turn());
+        assertArrayEquals(new byte[]{9, 8}, entity.data());
         assertFalse(new File(folder, "house.tsch.tmp").exists());
     }
 
@@ -88,9 +96,9 @@ class SchematicFormatTest {
     void overwrite() throws IOException {
         File file = new File(folder, "twice.tsch");
         SchematicLibrary.write(file, new Box(0, 0, 0, 0, 0, 0), List.of("minecraft:stone"), new int[]{0, 0, 0, 0},
-                Map.of(), Map.of());
+                Map.of(), Map.of(), List.of());
         SchematicLibrary.write(file, new Box(0, 0, 0, 1, 0, 0), List.of("minecraft:dirt"),
-                new int[]{0, 0, 0, 0, 1, 0, 0, 0}, Map.of(), Map.of());
+                new int[]{0, 0, 0, 0, 1, 0, 0, 0}, Map.of(), Map.of(), List.of());
         assertEquals(List.of("minecraft:dirt"), SchematicLibrary.read(file).palette());
     }
 }

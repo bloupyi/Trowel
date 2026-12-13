@@ -1,17 +1,22 @@
 package com.stackmc.trowel;
 
 import com.stackmc.trowel.api.Box;
+import com.stackmc.trowel.api.Keys;
+import com.stackmc.trowel.engine.EntityCopy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * Writes a Litematica schematic ({@code .litematic}): one region holding the blocks. Markers and
- * block contents (sign text, chests...) stay in Trowel's library.
+ * Writes a Litematica schematic ({@code .litematic}): one region holding the blocks, their data
+ * (sign text, chests...) and the entities. Markers stay in Trowel's library.
  */
 public final class LitematicFile {
 
@@ -26,12 +31,12 @@ public final class LitematicFile {
     private LitematicFile() {
     }
 
-    /**
-     * @param cells x, y, z, palette index, four ints per block, relative to the origin; a
-     *              position without a block is air
-     */
-    public static byte[] write(String name, String author, Box b, List<String> palette, int[] cells, int dataVersion,
-                               long created) throws IOException {
+    /** A position without a block is air. */
+    static byte[] write(String name, String author, SchematicLibrary.Raw raw, int dataVersion, long created)
+            throws IOException {
+        Box b = raw.bounds();
+        List<String> palette = raw.palette();
+        int[] cells = raw.cells();
         int sx = b.width();
         int sy = b.height();
         int sz = b.depth();
@@ -117,7 +122,9 @@ public final class LitematicFile {
             for (long value : packed) {
                 out.writeLong(value);
             }
-            for (String list : List.of("TileEntities", "Entities", "PendingBlockTicks", "PendingFluidTicks")) {
+            Nbt.writeNamed(out, "TileEntities", tiles(raw));
+            Nbt.writeNamed(out, "Entities", entities(raw));
+            for (String list : List.of("PendingBlockTicks", "PendingFluidTicks")) {
                 tag(out, LIST, list);
                 out.writeByte(COMPOUND);
                 out.writeInt(0);
@@ -127,6 +134,45 @@ public final class LitematicFile {
             out.writeByte(0);
         }
         return bytes.toByteArray();
+    }
+
+    /** Block NBT, positions from the region corner. */
+    private static List<Object> tiles(SchematicLibrary.Raw raw) throws IOException {
+        Box b = raw.bounds();
+        Map<Long, String> stateAt = new HashMap<>();
+        int[] c = raw.cells();
+        for (int i = 0; i < c.length; i += 4) {
+            stateAt.put(Keys.pack(c[i], c[i + 1], c[i + 2]), raw.palette().get(c[i + 3]));
+        }
+        List<Object> out = new ArrayList<>();
+        for (Map.Entry<long[], byte[]> tile : raw.tiles().entrySet()) {
+            long[] p = tile.getKey();
+            String state = stateAt.get(Keys.pack((int) p[0], (int) p[1], (int) p[2]));
+            if (state == null) {
+                continue;
+            }
+            Map<String, Object> nbt = TileNbt.toBlock(tile.getValue(), state);
+            nbt.put("x", (int) p[0] - b.minX());
+            nbt.put("y", (int) p[1] - b.minY());
+            nbt.put("z", (int) p[2] - b.minZ());
+            out.add(nbt);
+        }
+        return out;
+    }
+
+    /** Entity NBT, positions from the region corner. */
+    private static List<Object> entities(SchematicLibrary.Raw raw) throws IOException {
+        Box b = raw.bounds();
+        List<Object> out = new ArrayList<>();
+        for (EntityCopy entity : raw.entities()) {
+            Map<String, Object> nbt = new LinkedHashMap<>(Nbt.readGzip(entity.data(), TileNbt.BUDGET));
+            nbt.remove("UUID");
+            nbt.remove("DataVersion");
+            nbt.put("Pos", new ArrayList<>(List.of(entity.x() - b.minX(), entity.y() - b.minY(), entity.z() - b.minZ())));
+            nbt.put("Rotation", new ArrayList<>(List.of(entity.yaw(), entity.pitch())));
+            out.add(nbt);
+        }
+        return out;
     }
 
     private static void tag(DataOutputStream out, int type, String name) throws IOException {

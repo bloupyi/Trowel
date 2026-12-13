@@ -154,7 +154,7 @@ public final class Brushes {
                     }
                 }
                 placed.pasteInto(stroke.changes, context.markers(), x + face.getModX(), y + face.getModY(),
-                        z + face.getModZ(), true);
+                        z + face.getModZ(), true, false);
             }
             case SPIKE -> spike(stroke, x, y, z, face);
             case BLOB -> blob(stroke, x, y, z);
