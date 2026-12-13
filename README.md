@@ -276,6 +276,7 @@ Types: `perlin`, `value`, `valuecubic`, `white`, `cellular`, `gabor`, and each n
 |---------|--------|
 | `//set <pattern>` | Fills the selection |
 | `//replace [mask] <pattern>` | Replaces what the mask selects |
+| `//setbiome <biome>` | Biome of the selection (grass, leaves, water and sky colours), by 4x4x4 cells; undoable |
 | `//walls`, `//outline`, `//center <pattern>` | Walls, six faces, center |
 | `//overlay <pattern> [thickness]` | Places on top of the relief |
 | `//hollow [thickness] [pattern]` | Hollows, keeping a shell |

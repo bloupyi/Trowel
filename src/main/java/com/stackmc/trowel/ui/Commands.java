@@ -27,7 +27,11 @@ import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.command.Command;
@@ -300,6 +304,12 @@ public final class Commands {
             Box box = region(p);
             run(p, "Fill", box, RegionOps.set(box, pattern(p, need(a, 0, "//set <pattern>"))));
         }, args("pattern"));
+        add("setbiome", REGION, "//setbiome <biome>",
+                "Sets the biome of the selection: colours of grass, leaves, water and sky.", (p, a) -> {
+                    Box box = region(p);
+                    Biome biome = biome(need(a, 0, "//setbiome <biome>"));
+                    trowel.engine().setBiome(p, p.getWorld(), box, trowel.session(p).polygon(p.getWorld()), biome);
+                }, (p, a) -> a.length == 1 ? filter(biomeNames(), a[0]) : List.of());
         add("replace|rep", REGION, "//replace [mask] <pattern>", "Replaces what the mask selects (everything but air by default).",
                 (p, a) -> {
                     need(a, 0, "//replace [mask] <pattern>");
@@ -1704,6 +1714,22 @@ public final class Commands {
                     .sorted().toList();
         }
         return blockNames;
+    }
+
+    static Biome biome(String name) {
+        NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
+        Biome biome = key == null ? null : RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME).get(key);
+        if (biome == null) {
+            throw new IllegalArgumentException("Unknown biome: " + name + ".");
+        }
+        return biome;
+    }
+
+    /** Biome names, without the minecraft: prefix; those of datapacks keep theirs. */
+    static List<String> biomeNames() {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME).keyStream()
+                .map(key -> key.getNamespace().equals(NamespacedKey.MINECRAFT) ? key.getKey() : key.asString())
+                .sorted().toList();
     }
 
     static List<String> filter(List<String> options, String typed) {
