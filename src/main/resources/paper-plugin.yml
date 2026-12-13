@@ -19,7 +19,7 @@ permissions:
     description: "Overwrite or delete anyone's schematics"
     default: op
   trowel.bypass.limit:
-    description: "Ignore limits.max-blocks and limits.max-chunks"
+    description: "Raise both limits to limits.hard-max-blocks and limits.hard-max-chunks"
     default: op
   trowel.reload:
     description: "Reload config.yml with /trowel reload"

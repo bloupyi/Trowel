@@ -3,6 +3,7 @@ package com.stackmc.trowel.ui;
 import com.stackmc.trowel.Chat;
 import com.stackmc.trowel.Session;
 import com.stackmc.trowel.Trowel;
+import com.stackmc.trowel.TrowelSettings;
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.axiom.AxiomBridge;
 import com.stackmc.trowel.brush.BrushSettings;
@@ -644,6 +645,25 @@ public final class Commands {
             trowel.reload();
             Chat.info(p, "Configuration reloaded. ", "axiom.enabled still needs a restart.");
         }, null);
+        add("limits", SETTINGS, "/trowel limits [player]",
+                "Your effective limits, or another player's (" + RELOAD_PERMISSION + ").", (p, a) -> {
+            Player who = p;
+            if (a.length > 0) {
+                if (!p.hasPermission(RELOAD_PERMISSION)) {
+                    throw new IllegalArgumentException("You may only see your own limits.");
+                }
+                who = Bukkit.getPlayerExact(a[0]);
+                if (who == null) {
+                    throw new IllegalArgumentException("No online player named " + a[0] + ".");
+                }
+            }
+            TrowelSettings s = trowel.settings();
+            Chat.info(p, "Limits of " + who.getName() + ": ", String.format(Locale.ROOT,
+                    "%,d blocks, %,d chunks per operation", s.maxBlocks(who), s.maxChunks(who)));
+            Chat.info(p, String.format(Locale.ROOT, "Default %,d blocks, %,d chunks; hard cap %,d blocks, %,d chunks.",
+                    s.maxBlocks(), s.maxChunks(), s.hardMaxBlocks(), s.hardMaxChunks()));
+        }, (p, a) -> a.length == 1 && p.hasPermission(RELOAD_PERMISSION)
+                ? filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), a[0]) : List.of());
         new AdvancedCommands(trowel, this).define();
         new SculptCommands(trowel, this).define();
         new ToolCommands(trowel, this).define();
