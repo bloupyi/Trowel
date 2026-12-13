@@ -168,7 +168,7 @@ public final class Commands {
                 boolean reload = action == null && args.length == 1 && args[0].equalsIgnoreCase("reload");
                 if (reload && sender.hasPermission(RELOAD_PERMISSION)) {
                     trowel.reload();
-                    sender.sendMessage("Trowel configuration reloaded. axiom.enabled still needs a restart.");
+                    sender.sendMessage("Trowel configuration reloaded. axiom.enabled, axiom.protocol-version and axiom.unsupported-version still need a restart.");
                 } else {
                     sender.sendMessage("Trowel only works in game" + (reload ? "." : ", except /trowel reload."));
                 }
@@ -668,7 +668,7 @@ public final class Commands {
                 throw new IllegalArgumentException("You are not allowed to reload Trowel.");
             }
             trowel.reload();
-            Chat.info(p, "Configuration reloaded. ", "axiom.enabled still needs a restart.");
+            Chat.info(p, "Configuration reloaded. ", "axiom.enabled, axiom.protocol-version and axiom.unsupported-version still need a restart.");
         }, null);
         add("limits", SETTINGS, "/trowel limits [player]",
                 "Your effective limits, or another player's (" + RELOAD_PERMISSION + ").", (p, a) -> {

@@ -48,7 +48,7 @@ axiom:
   # mod in, as long as Axiom did not change its packets. Needs a restart.
   protocol-version: 10
   # A mod on another API version: kick the player, warn (Axiom off for them, with a message)
-  # or ignore (no kick and no chat message).
+  # or ignore (no kick and no chat message). Needs a restart.
   unsupported-version: warn
 
 download:
