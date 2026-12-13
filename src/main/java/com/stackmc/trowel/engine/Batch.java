@@ -33,6 +33,9 @@ public final class Batch {
     /** Data of the blocks that have some (sign text, chest content...), before and after. */
     final Long2ObjectOpenHashMap<BlockState> tilesBefore = new Long2ObjectOpenHashMap<>();
     final Long2ObjectOpenHashMap<BlockState> tilesAfter = new Long2ObjectOpenHashMap<>();
+    /** Entities the operation put in the world (undo removes them) and took out of it (undo brings them back). */
+    final java.util.List<EntityCopy.Live> entitiesAdded = new java.util.ArrayList<>();
+    final java.util.List<EntityCopy.Live> entitiesRemoved = new java.util.ArrayList<>();
     /** Biomes of the 4x4x4 cells it changed, keyed by the cell's lowest corner, before and after. */
     final Long2ObjectOpenHashMap<Biome> biomesBefore = new Long2ObjectOpenHashMap<>();
     final Long2ObjectOpenHashMap<Biome> biomesAfter = new Long2ObjectOpenHashMap<>();
@@ -70,7 +73,8 @@ public final class Batch {
     }
 
     boolean isEmpty() {
-        return after.isEmpty() && paramsAfter.isEmpty() && biomesAfter.isEmpty();
+        return after.isEmpty() && paramsAfter.isEmpty() && biomesAfter.isEmpty() && entitiesAdded.isEmpty()
+                && entitiesRemoved.isEmpty();
     }
 
     /** Adds a following brush stroke: the oldest before state wins, the newest after state too. */

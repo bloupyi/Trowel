@@ -34,6 +34,8 @@ public final class ChangeSet {
     private final Long2ObjectOpenHashMap<Map<String, String>> params = new Long2ObjectOpenHashMap<>();
     private final LongOpenHashSet named = new LongOpenHashSet();
     private final Long2ObjectOpenHashMap<BlockState> tiles = new Long2ObjectOpenHashMap<>();
+    private final java.util.List<EntityCopy> entities = new java.util.ArrayList<>();
+    private final java.util.List<EntityCopy.Live> removals = new java.util.ArrayList<>();
     private final Box bounds;
     private final int limit;
     private final Gate gate;
@@ -129,6 +131,34 @@ public final class ChangeSet {
         }
     }
 
+    /** Puts this entity in the world after the blocks, if it stands in the buildable area. */
+    public void entity(EntityCopy entity) {
+        if (bounds != null && !bounds.contains((int) Math.floor(entity.x()), (int) Math.floor(entity.y()),
+                (int) Math.floor(entity.z()))) {
+            outside++;
+            return;
+        }
+        entities.add(entity);
+    }
+
+    /** Takes this entity out of the world after the blocks, if it stands in the buildable area. */
+    public void remove(EntityCopy.Live entity) {
+        EntityCopy at = entity.copy();
+        if (bounds != null && !bounds.contains((int) Math.floor(at.x()), (int) Math.floor(at.y()),
+                (int) Math.floor(at.z()))) {
+            return;
+        }
+        removals.add(entity);
+    }
+
+    public java.util.List<EntityCopy> entities() {
+        return entities;
+    }
+
+    public java.util.List<EntityCopy.Live> removals() {
+        return removals;
+    }
+
     public Long2ObjectOpenHashMap<BlockState> tiles() {
         return tiles;
     }
@@ -161,6 +191,6 @@ public final class ChangeSet {
     }
 
     public boolean isEmpty() {
-        return blocks.isEmpty() && params.isEmpty();
+        return blocks.isEmpty() && params.isEmpty() && entities.isEmpty() && removals.isEmpty();
     }
 }

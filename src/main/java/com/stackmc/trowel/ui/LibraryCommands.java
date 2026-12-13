@@ -9,6 +9,7 @@ import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.brush.BrushSettings;
 import com.stackmc.trowel.engine.Batch;
 import com.stackmc.trowel.engine.Clipboard;
+import com.stackmc.trowel.engine.EntityCopy;
 import com.stackmc.trowel.engine.Progress;
 import com.stackmc.trowel.pattern.Masks;
 import com.stackmc.trowel.pattern.Patterns;
@@ -43,17 +44,23 @@ final class LibraryCommands {
     }
 
     void define() {
-        c.add("schem|schematic|lib", LIBRARY, "//schem <save|load|list|info|download|delete> [name] [schem|raw] [-p] [-c]",
-                "The shared library: save stores the selection (-c: the clipboard instead, -p: private), "
-                        + "load brings it back, list shows the thumbnails, download gives a link to the file "
-                        + "(schem: Litematica, raw: Trowel's own).", this::schem,
+        c.add("schem|schematic|lib", LIBRARY,
+                "//schem <save|load|list|info|download|upload|import|delete> [name] [schem|litematic|raw] [-p] [-c] [-e]",
+                "The shared library: save stores the selection (-c: the clipboard instead, -p: private, -e: with "
+                        + "its entities), load brings it back, list shows the thumbnails, download gives a link to the "
+                        + "file (schem: WorldEdit, litematic: Litematica, raw: Trowel's own), upload gives a link to "
+                        + "send a .schem or .tsch into the library, import takes one from plugins/Trowel/import.",
+                this::schem,
                 (player, args) -> args.length == 1
-                        ? Commands.filter(List.of("save", "load", "list", "info", "download", "delete"), args[0])
-                        : args.length == 2 && !args[0].equalsIgnoreCase("save")
+                        ? Commands.filter(List.of("save", "load", "list", "info", "download", "upload", "import",
+                        "delete"), args[0])
+                        : args.length == 2 && args[0].equalsIgnoreCase("import")
+                        ? Commands.filter(importable(), args[1])
+                        : args.length == 2 && !args[0].equalsIgnoreCase("save") && !args[0].equalsIgnoreCase("upload")
                         ? Commands.filter(trowel.library().list(player.getUniqueId(), "").stream()
                         .map(SchematicLibrary.Entry::name).toList(), args[1])
                         : args.length == 3 && args[0].equalsIgnoreCase("download")
-                        ? Commands.filter(List.of("schem", "raw"), args[2])
+                        ? Commands.filter(List.of("schem", "litematic", "raw"), args[2])
                         : List.of());
         c.add("pattern", LIBRARY, "//pattern <save|list|show|delete> [name] [pattern]",
                 "Named patterns: //pattern save stones 60%stone,40%andesite, then @stones wherever a pattern is asked.",
@@ -87,6 +94,7 @@ final class LibraryCommands {
                     throw new IllegalArgumentException("Name: lowercase letters, digits, _ and -, 32 at most.");
                 }
                 boolean shared = !Commands.flags(args).contains("p");
+                boolean entities = Commands.flags(args).contains("e");
                 java.util.function.Consumer<Clipboard> store = clipboard -> library.save(player.getUniqueId(),
                         player.getName(), admin, name, clipboard, shared, error -> {
                             if (error != null) {
@@ -114,7 +122,9 @@ final class LibraryCommands {
                     trowel.engine().read(player, world, selection, "Copy",
                             context -> Clipboard.copy(context, selection, shape, world.getUID(), origin.getX(),
                                     origin.getY(), origin.getZ()),
-                            clipboard -> {
+                            copied -> {
+                                Clipboard clipboard = entities
+                                        ? copied.withEntities(EntityCopy.capture(world, selection, shape)) : copied;
                                 trowel.session(player).setClipboard(clipboard);
                                 store.accept(clipboard);
                             });
@@ -147,29 +157,66 @@ final class LibraryCommands {
                 info(player, entry);
             }
             case "download", "dl" -> {
-                String usage = "//schem download <name> <schem|raw>";
+                String usage = "//schem download <name> [schem|litematic|raw]";
                 SchematicLibrary.Entry entry = library.find(Commands.need(plain, 1, usage));
                 if (entry == null || !entry.visibleTo(player.getUniqueId())) {
                     throw new IllegalArgumentException("Unknown schematic.");
                 }
-                boolean raw = switch (Commands.need(plain, 2, usage).toLowerCase(Locale.ROOT)) {
-                    case "raw" -> true;
-                    case "schem" -> false;
+                SchematicLibrary.Format format = switch (plain.length > 2 ? plain[2].toLowerCase(Locale.ROOT) : "schem") {
+                    case "schem", "worldedit", "we" -> SchematicLibrary.Format.SCHEM;
+                    case "litematic", "litematica", "lite" -> SchematicLibrary.Format.LITEMATIC;
+                    case "raw", "tsch" -> SchematicLibrary.Format.RAW;
                     default -> throw new IllegalArgumentException("Usage: " + usage);
                 };
                 if (!trowel.downloads().running()) {
                     throw new IllegalArgumentException("Downloads are off: set download.port in Trowel's config.yml.");
                 }
-                library.export(entry.name(), raw, Bukkit.getUnsafe().getDataVersion(), bytes -> {
-                    String file = entry.name() + (raw ? ".tsch" : ".litematic");
+                library.export(entry.name(), format, Bukkit.getUnsafe().getDataVersion(), bytes -> {
+                    String file = entry.name() + format.extension;
                     String url = trowel.downloads().offer(file, bytes);
                     player.sendMessage(Component.text("  [download " + file + "]", NamedTextColor.AQUA)
                             .clickEvent(ClickEvent.openUrl(url))
                             .hoverEvent(HoverEvent.showText(Component.text(url))));
-                    Chat.hint(player, (raw ? "Trowel's own format (.tsch)."
-                            : "For Litematica: markers and block contents (signs, chests) are not included.")
-                            + " The link works " + SchematicDownloads.LIFETIME_MINUTES + " min.");
+                    Chat.hint(player, switch (format) {
+                        case SCHEM -> "For WorldEdit (and FAWE, Axiom): markers are not included.";
+                        case LITEMATIC -> "For Litematica: markers are not included.";
+                        case RAW -> "Trowel's own format (.tsch), markers included.";
+                    } + " The link works " + SchematicDownloads.LIFETIME_MINUTES + " min.");
                 }, error -> Chat.error(player, "Download: " + error));
+            }
+            case "upload", "up" -> {
+                String name = newName(player, Commands.need(plain, 1, "//schem upload <name> [-p]"));
+                if (!trowel.downloads().running()) {
+                    throw new IllegalArgumentException("Uploads are off: set download.port in Trowel's config.yml.");
+                }
+                boolean shared = !Commands.flags(args).contains("p");
+                String url = trowel.downloads().receive(name, bytes -> imported(player, admin, name, shared, bytes));
+                player.sendMessage(Component.text("  [send a .schem or .tsch as " + name + "]", NamedTextColor.AQUA)
+                        .clickEvent(ClickEvent.openUrl(url))
+                        .hoverEvent(HoverEvent.showText(Component.text(url))));
+                Chat.hint(player, "The link works once, " + SchematicDownloads.LIFETIME_MINUTES + " min.");
+            }
+            case "import" -> {
+                if (!admin) {
+                    throw new IllegalArgumentException("Importing from the server's files needs trowel.library.admin: "
+                            + "//schem upload sends a file from your computer.");
+                }
+                String file = Commands.need(plain, 1, "//schem import <file> <name> [-p]");
+                java.io.File folder = new java.io.File(trowel.plugin().getDataFolder(), "import");
+                java.io.File source = new java.io.File(folder, file);
+                if (file.contains("/") || file.contains("\\") || file.startsWith(".") || !source.isFile()) {
+                    throw new IllegalArgumentException("No file " + file + " in plugins/Trowel/import. There: "
+                            + String.join(", ", importable()));
+                }
+                String name = newName(player, Commands.need(plain, 2, "//schem import <file> <name> [-p]"));
+                boolean shared = !Commands.flags(args).contains("p");
+                byte[] bytes;
+                try {
+                    bytes = java.nio.file.Files.readAllBytes(source.toPath());
+                } catch (java.io.IOException e) {
+                    throw new IllegalArgumentException("Could not read " + file + ": " + e.getMessage());
+                }
+                imported(player, admin, name, shared, bytes);
             }
             case "delete", "remove" -> {
                 String error = library.delete(Commands.need(plain, 1, "//schem delete <name>"), player.getUniqueId(), admin);
@@ -181,6 +228,47 @@ final class LibraryCommands {
             case "list", "search" -> list(player, plain.length > 1 ? plain[1] : "");
             default -> list(player, sub);
         }
+    }
+
+    /** A free name for a new schematic, or the player's own one to overwrite. */
+    private String newName(Player player, String raw) {
+        String name = raw.toLowerCase(Locale.ROOT);
+        if (!SchematicLibrary.validName(name)) {
+            throw new IllegalArgumentException("Name: lowercase letters, digits, _ and -, 32 at most.");
+        }
+        SchematicLibrary.Entry taken = trowel.library().find(name);
+        if (taken != null && !taken.author().equals(player.getUniqueId()) && !player.hasPermission("trowel.library.admin")) {
+            throw new IllegalArgumentException("'" + name + "' is already taken by " + taken.authorName() + ".");
+        }
+        return name;
+    }
+
+    /** Files waiting in plugins/Trowel/import. */
+    private List<String> importable() {
+        String[] names = new java.io.File(trowel.plugin().getDataFolder(), "import")
+                .list((dir, n) -> n.endsWith(".schem") || n.endsWith(".tsch"));
+        return names == null ? List.of() : List.of(names);
+    }
+
+    /** A file brought from elsewhere goes into the library, and into the player's clipboard. */
+    private void imported(Player player, boolean admin, String name, boolean shared, byte[] bytes) {
+        Chat.info(player, "Importing ", name + "...");
+        SchematicLibrary library = trowel.library();
+        library.read(bytes, trowel.settings().maxBlocks(player), (clipboard, note) -> {
+            if (note != null) {
+                Chat.hint(player, note);
+            }
+            library.save(player.getUniqueId(), player.getName(), admin, name, clipboard, shared, error -> {
+                if (error != null) {
+                    Chat.error(player, "Import: " + error);
+                    return;
+                }
+                trowel.session(player).setClipboard(clipboard);
+                String entities = clipboard.entities().isEmpty() ? "" : ", " + clipboard.entities().size() + " entities";
+                Chat.info(player, "Imported: ", name + " " + clipboard.size() + entities + " (also in your clipboard)");
+                info(player, library.find(name));
+            });
+        }, error -> Chat.error(player, "Import: " + error));
     }
 
     private void list(Player player, String query) {
@@ -226,8 +314,10 @@ final class LibraryCommands {
                 + (e.shared() ? ", shared" : ", private"));
         player.sendMessage(Component.text("  [load]", NamedTextColor.AQUA)
                 .clickEvent(ClickEvent.runCommand("/trowel schem load " + e.name()))
-                .append(Component.text(" [download]", NamedTextColor.AQUA)
+                .append(Component.text(" [.schem]", NamedTextColor.AQUA)
                         .clickEvent(ClickEvent.runCommand("/trowel schem download " + e.name() + " schem")))
+                .append(Component.text(" [.litematic]", NamedTextColor.AQUA)
+                        .clickEvent(ClickEvent.runCommand("/trowel schem download " + e.name() + " litematic")))
                 .append(Component.text(" [raw]", NamedTextColor.GRAY)
                         .clickEvent(ClickEvent.runCommand("/trowel schem download " + e.name() + " raw"))));
     }

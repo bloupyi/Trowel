@@ -10,6 +10,7 @@ import com.stackmc.trowel.brush.BrushSettings;
 import com.stackmc.trowel.brush.BrushType;
 import com.stackmc.trowel.engine.Clipboard;
 import com.stackmc.trowel.engine.Engine;
+import com.stackmc.trowel.engine.EntityCopy;
 import com.stackmc.trowel.engine.Generators;
 import com.stackmc.trowel.geom.Noise;
 import com.stackmc.trowel.geom.ConvexHull;
@@ -491,8 +492,11 @@ public final class Commands {
                     run(p, "Fill hole", box, Generators.fillHole(f.getX(), f.getY(), f.getZ(), r, depth, pattern));
                 }, args("pattern", "n:5", "n:5"));
 
-        add("copy", CLIPBOARD, "//copy", "Copies the selection, around your feet.", (p, a) -> copy(p, false), null);
-        add("cut", CLIPBOARD, "//cut", "Copies then clears the selection.", (p, a) -> copy(p, true), null);
+        add("copy", CLIPBOARD, "//copy [-e]",
+                "Copies the selection, around your feet. -e with its entities (item frames, armor stands, displays...).",
+                (p, a) -> copy(p, false, flags(a).contains("e")), args("flag:-e"));
+        add("cut", CLIPBOARD, "//cut [-e]", "Copies then clears the selection. -e takes its entities too.",
+                (p, a) -> copy(p, true, flags(a).contains("e")), args("flag:-e"));
         add("paste", CLIPBOARD, "//paste [-a] [-o] [-s]",
                 "Pastes at your feet. -a without air, -o at the original place, -s selects the paste.",
                 this::paste, args("flag:-a|-o|-s", "flag:-a|-o|-s", "flag:-a|-o|-s"));
@@ -1039,7 +1043,7 @@ public final class Commands {
 
     // --------------------------------------------------------------- clipboard
 
-    private void copy(Player player, boolean cut) {
+    private void copy(Player player, boolean cut, boolean entities) {
         Box box = selection(player);
         Region shape = trowel.session(player).region(player.getWorld());
         if (box.volume() > trowel.settings().maxBlocks(player)) {
@@ -1051,16 +1055,24 @@ public final class Commands {
         trowel.engine().read(player, world, box, cut ? "Cut" : "Copy",
                 context -> Clipboard.copy(context, box, shape, world.getUID(), origin.getX(), origin.getY(),
                         origin.getZ()),
-                clipboard -> {
+                copied -> {
+                    java.util.List<EntityCopy.Live> live = entities ? EntityCopy.capture(world, box, shape)
+                            : java.util.List.of();
+                    Clipboard clipboard = entities ? copied.withEntities(live) : copied;
                     trowel.session(player).setClipboard(clipboard);
                     String markers = clipboard.markerCount() > 0
                             ? ", " + clipboard.markerCount() + " marker(s) with settings" : "";
-                    Chat.info(player, (cut ? "Cut" : "Copy") + ": ", clipboard.size() + markers);
+                    String taken = entities ? ", " + live.size() + " entit" + (live.size() > 1 ? "ies" : "y") : "";
+                    Chat.info(player, (cut ? "Cut" : "Copy") + ": ", clipboard.size() + markers + taken);
                     trowel.hud().flash(player, world, box);
                     if (cut) {
                         org.bukkit.block.data.BlockData air = trowel.air();
-                        trowel.engine().submit(player, Engine.Job.of("Cut", world, box,
-                                RegionOps.set(box, (x, y, z) -> air)).unprotected().clip(regionMask(shape)));
+                        Engine.Compute clear = RegionOps.set(box, (x, y, z) -> air);
+                        trowel.engine().submit(player, Engine.Job.of("Cut", world, box, context -> {
+                            com.stackmc.trowel.engine.ChangeSet changes = clear.run(context);
+                            live.forEach(changes::remove);
+                            return changes;
+                        }).unprotected().clip(regionMask(shape)));
                     }
                 });
     }

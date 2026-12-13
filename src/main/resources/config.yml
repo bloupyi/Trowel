@@ -40,9 +40,10 @@ axiom:
   permission: axiom.default
 
 download:
-  # //schem download gives a link to a library schematic, as a Litematica file (schem) or in
-  # Trowel's own format (raw). Trowel serves it on this port; 0 turns it off. Open the port
-  # on your host.
+  # //schem download gives a link to a library schematic, as a WorldEdit file (schem), a
+  # Litematica one (litematic) or in Trowel's own format (raw); //schem upload gives a link
+  # to send one into the library. Trowel serves them on this port; 0 turns it off. Open the
+  # port on your host.
   port: 8125
   # Address players reach that port at, e.g. http://play.example.com:8125. Empty: the
   # server-ip of server.properties, or localhost.

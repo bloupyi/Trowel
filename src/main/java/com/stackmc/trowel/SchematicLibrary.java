@@ -2,6 +2,7 @@ package com.stackmc.trowel;
 
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.engine.Clipboard;
+import com.stackmc.trowel.engine.EntityCopy;
 import com.stackmc.trowel.api.Keys;
 import com.stackmc.trowel.pattern.Colors;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -51,7 +52,7 @@ import java.util.zip.GZIPOutputStream;
 public final class SchematicLibrary {
 
     private static final int MAGIC = 0x54534348;
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     private static final int THUMBNAIL = 16;
 
     /** What the index remembers about a schematic. */
@@ -69,7 +70,22 @@ public final class SchematicLibrary {
 
     /** A file that was read, waiting for its blocks to be rebuilt on the main thread. */
     record Raw(Box bounds, List<String> palette, int[] cells, Map<long[], Map<String, String>> params,
-                       Map<long[], byte[]> tiles) {
+               Map<long[], byte[]> tiles, List<EntityCopy> entities) {
+    }
+
+    /** The file formats a schematic can be downloaded in. */
+    public enum Format {
+        /** WorldEdit, FAWE, Axiom... (Sponge version 3). */
+        SCHEM(".schem"),
+        LITEMATIC(".litematic"),
+        /** Trowel's own: markers and their settings included. */
+        RAW(".tsch");
+
+        public final String extension;
+
+        Format(String extension) {
+            this.extension = extension;
+        }
     }
 
     private final JavaPlugin plugin;
@@ -198,7 +214,7 @@ public final class SchematicLibrary {
             String error = null;
             try {
                 write(new File(folder, key + ".tsch"), b, new ArrayList<>(palette.keySet()), packed,
-                        new HashMap<>(clipboard.params()), tiles);
+                        new HashMap<>(clipboard.params()), tiles, clipboard.entities());
             } catch (IOException e) {
                 plugin.getLogger().log(Level.WARNING, "Could not save schematic " + key, e);
                 error = "could not write (" + e.getMessage() + ").";
@@ -242,7 +258,7 @@ public final class SchematicLibrary {
 
     /** Writes next to the file, then swaps: a crash while writing never damages the schematic already there. */
     static void write(File file, Box b, List<String> states, int[] cells, Map<Long, Map<String, String>> params,
-                      Map<Long, byte[]> tiles) throws IOException {
+                      Map<Long, byte[]> tiles, List<EntityCopy> entities) throws IOException {
         file.getParentFile().mkdirs();
         File temporary = new File(file.getParentFile(), file.getName() + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(
@@ -282,6 +298,19 @@ public final class SchematicLibrary {
                 out.writeInt(t.getValue().length);
                 out.write(t.getValue());
             }
+            out.writeInt(entities.size());
+            for (EntityCopy e : entities) {
+                out.writeDouble(e.x());
+                out.writeDouble(e.y());
+                out.writeDouble(e.z());
+                out.writeFloat(e.yaw());
+                out.writeFloat(e.pitch());
+                for (int value : e.turn()) {
+                    out.writeInt(value);
+                }
+                out.writeInt(e.data().length);
+                out.write(e.data());
+            }
         }
         Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
@@ -319,7 +348,7 @@ public final class SchematicLibrary {
      * The schematic as a file: Trowel's own ({@code raw}) or a Litematica one. {@code done} and
      * {@code failed} run on the main thread.
      */
-    public void export(String name, boolean raw, int dataVersion, Consumer<byte[]> done, Consumer<String> failed) {
+    public void export(String name, Format format, int dataVersion, Consumer<byte[]> done, Consumer<String> failed) {
         String key = name.toLowerCase(Locale.ROOT);
         Entry entry = index.get(key);
         File file = new File(folder, key + ".tsch");
@@ -329,14 +358,13 @@ public final class SchematicLibrary {
         }
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                byte[] bytes;
-                if (raw) {
-                    bytes = Files.readAllBytes(file.toPath());
-                } else {
-                    Raw r = read(file);
-                    bytes = LitematicFile.write(key, entry.authorName(), r.bounds(), r.palette(), r.cells(), dataVersion,
+                byte[] bytes = switch (format) {
+                    case RAW -> Files.readAllBytes(file.toPath());
+                    case LITEMATIC -> LitematicFile.write(key, entry.authorName(), read(file), dataVersion,
                             entry.createdAt());
-                }
+                    case SCHEM -> SpongeSchematic.write(key, entry.authorName(), read(file), dataVersion,
+                            entry.createdAt());
+                };
                 Bukkit.getScheduler().runTask(plugin, () -> done.accept(bytes));
             } catch (IOException e) {
                 Bukkit.getScheduler().runTask(plugin, () -> failed.accept("could not read (" + e.getMessage() + ")."));
@@ -345,8 +373,13 @@ public final class SchematicLibrary {
     }
 
     static Raw read(File file) throws IOException {
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(
-                new GZIPInputStream(new FileInputStream(file))))) {
+        try (FileInputStream in = new FileInputStream(file)) {
+            return read(in);
+        }
+    }
+
+    static Raw read(java.io.InputStream stream) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(stream)))) {
             if (in.readInt() != MAGIC) {
                 throw new IOException("unknown format");
             }
@@ -384,7 +417,23 @@ public final class SchematicLibrary {
                 in.readFully(bytes);
                 tiles.put(at, bytes);
             }
-            return new Raw(bounds, palette, cells, params, tiles);
+            List<EntityCopy> entities = new ArrayList<>();
+            int entityCount = version >= 3 ? in.readInt() : 0;
+            for (int i = 0; i < entityCount; i++) {
+                double x = in.readDouble();
+                double y = in.readDouble();
+                double z = in.readDouble();
+                float yaw = in.readFloat();
+                float pitch = in.readFloat();
+                int[] turn = new int[9];
+                for (int j = 0; j < 9; j++) {
+                    turn[j] = in.readInt();
+                }
+                byte[] bytes = new byte[in.readInt()];
+                in.readFully(bytes);
+                entities.add(new EntityCopy(x, y, z, yaw, pitch, turn, bytes));
+            }
+            return new Raw(bounds, palette, cells, params, tiles, entities);
         }
     }
 
@@ -423,7 +472,103 @@ public final class SchematicLibrary {
                 tiles.put(key, state);
             }
         });
-        return new Built(Clipboard.of(cells, params, tiles, raw.bounds()), unknown);
+        return new Built(Clipboard.of(cells, params, tiles, raw.entities(), raw.bounds()), unknown);
+    }
+
+    /**
+     * Reads a file brought from elsewhere: a WorldEdit schematic ({@code .schem}) or Trowel's own
+     * ({@code .tsch}). Read off the main thread, blocks rebuilt on it; {@code done} gets the
+     * clipboard and a note (blocks unknown to this version), {@code failed} the reason.
+     *
+     * @param maxVolume larger schematics are refused
+     */
+    public void read(byte[] bytes, long maxVolume, java.util.function.BiConsumer<Clipboard, String> done,
+                     Consumer<String> failed) {
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            Object read;
+            try {
+                read = parse(bytes, maxVolume);
+            } catch (IOException | RuntimeException e) {
+                String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                Bukkit.getScheduler().runTask(plugin, () -> failed.accept("could not read the file (" + reason + ")."));
+                return;
+            }
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                Built built = read instanceof Raw raw ? build(raw) : build((SpongeSchematic.Imported) read);
+                done.accept(built.clipboard(), built.unknown() == 0 ? null : built.unknown()
+                        + " block(s) do not exist in this version: replaced by air.");
+            });
+        });
+    }
+
+    /** A {@link Raw} or a {@link SpongeSchematic.Imported}. */
+    static Object parse(byte[] bytes, long maxVolume) throws IOException {
+        int head;
+        try (DataInputStream in = new DataInputStream(new GZIPInputStream(new java.io.ByteArrayInputStream(bytes)))) {
+            head = in.readInt();
+        } catch (java.util.zip.ZipException e) {
+            throw new IOException("not a schematic: .schem (WorldEdit) or .tsch (Trowel) expected");
+        }
+        if (head == MAGIC) {
+            Raw raw = read(new java.io.ByteArrayInputStream(bytes));
+            if ((long) raw.bounds().width() * raw.bounds().height() * raw.bounds().depth() > maxVolume) {
+                throw new IOException(raw.bounds().size() + " is larger than the maximum, " + maxVolume + " blocks");
+            }
+            return raw;
+        }
+        Map<String, Object> root = Nbt.readGzip(bytes, maxVolume * 16 + (64L << 20));
+        if (!SpongeSchematic.is(root)) {
+            throw new IOException(root.containsKey("Materials") ? "old MCEdit .schematic, save it again as .schem"
+                    : root.containsKey("Regions") ? "Litematica files cannot be imported yet, use a .schem"
+                    : "not a schematic: .schem (WorldEdit) or .tsch (Trowel) expected");
+        }
+        return SpongeSchematic.read(root, maxVolume);
+    }
+
+    /** Rebuilds a WorldEdit schematic; block data goes through the item that carries it, which Paper upgrades. */
+    private static Built build(SpongeSchematic.Imported imported) {
+        List<BlockData> states = new ArrayList<>();
+        BlockData air = Material.AIR.createBlockData();
+        java.util.Set<Integer> unknownIds = new java.util.HashSet<>();
+        for (String state : imported.palette()) {
+            try {
+                states.add(Bukkit.createBlockData(state));
+            } catch (IllegalArgumentException e) {
+                unknownIds.add(states.size());
+                states.add(air);
+            }
+        }
+        int unknown = 0;
+        Long2ObjectOpenHashMap<BlockData> cells = new Long2ObjectOpenHashMap<>(imported.cells().length / 4);
+        int[] c = imported.cells();
+        for (int i = 0; i < c.length; i += 4) {
+            cells.put(Keys.pack(c[i], c[i + 1], c[i + 2]), states.get(c[i + 3]));
+            if (unknownIds.contains(c[i + 3])) {
+                unknown++;
+            }
+        }
+        Long2ObjectOpenHashMap<BlockState> tiles = new Long2ObjectOpenHashMap<>();
+        imported.tiles().forEach((key, nbt) -> {
+            BlockData data = cells.get((long) key);
+            if (data == null || data.getMaterial().isAir()) {
+                return;
+            }
+            Material item = data.getPlacementMaterial();
+            if (!item.isItem() || item.isAir()) {
+                return;
+            }
+            try {
+                BlockState state = decode(TileNbt.toItem(nbt, item.getKey().toString(),
+                        TileNbt.blockEntityId(data.getAsString()), imported.dataVersion()));
+                if (state != null) {
+                    tiles.put((long) key, state);
+                }
+            } catch (IOException ignored) {
+                // A block whose data cannot be read keeps its block, empty.
+            }
+        });
+        return new Built(Clipboard.of(cells, new Long2ObjectOpenHashMap<>(), tiles, imported.entities(),
+                imported.bounds()), unknown);
     }
 
     // ------------------------------------------------------------------ removing

@@ -480,6 +480,21 @@ public final class Engine {
     private void finish(Player player, Session session, Job job, ChangeSet changes, Batch run, boolean cancelled) {
         World world = job.world();
         boolean paramsChanged = writeParams(world, changes, run);
+        if (!cancelled) {
+            for (EntityCopy entity : changes.entities()) {
+                UUID id = entity.spawn(world);
+                if (id != null) {
+                    run.entitiesAdded.add(new EntityCopy.Live(id, entity));
+                }
+            }
+            for (EntityCopy.Live entity : changes.removals()) {
+                org.bukkit.entity.Entity there = Bukkit.getEntity(entity.id());
+                if (there != null) {
+                    there.remove();
+                    run.entitiesRemoved.add(entity);
+                }
+            }
+        }
         session.setBusy(false);
         session.setRunning(null);
 
@@ -505,7 +520,9 @@ public final class Engine {
         if (job.stroke() == null) {
             String done = job.label() + ": " + Progress.blocks(count) + (cancelled ? " (cancelled while placing)" : "");
             subtitle(player, done, cancelled ? NamedTextColor.GOLD : NamedTextColor.GREEN, 30);
-            Chat.info(player, job.label() + ": ", Progress.blocks(count) + (cancelled
+            int entities = run.entitiesAdded.size() + run.entitiesRemoved.size();
+            Chat.info(player, job.label() + ": ", Progress.blocks(count) + (entities > 0 ? ", " + entities
+                    + " entit" + (entities > 1 ? "ies" : "y") : "") + (cancelled
                     ? ", placing stopped by //cancel" : ""));
             if (changes.outside() > 0) {
                 Chat.hint(player, changes.outside() + " block(s) outside the buildable area ignored.");
@@ -853,6 +870,8 @@ public final class Engine {
         write(player, world, new LongArrayList(blocks.keySet()), blocks::get, tiles::get, null, label, progress, () -> {
             MarkerSupport markers = trowel.host().markers();
             params.forEach((key, values) -> markers.write(world, key, values));
+            swapEntities(world, undo ? batch.entitiesAdded : batch.entitiesRemoved,
+                    undo ? batch.entitiesRemoved : batch.entitiesAdded);
             writeBiomes(world, undo ? batch.biomesBefore : batch.biomesAfter);
             trowel.host().changed(world, !params.isEmpty());
             session.setBusy(false);
@@ -1015,6 +1034,40 @@ public final class Engine {
             from.paramsBefore.remove(key);
             from.paramsAfter.remove(key);
         }
+        moveEntities(from.entitiesAdded, part.entitiesAdded, keep);
+        moveEntities(from.entitiesRemoved, part.entitiesRemoved, keep);
+    }
+
+    private static void moveEntities(java.util.List<EntityCopy.Live> from, java.util.List<EntityCopy.Live> to,
+                                     java.util.function.LongPredicate keep) {
+        from.removeIf(entity -> {
+            EntityCopy at = entity.copy();
+            if (!keep.test(Keys.pack((int) Math.floor(at.x()), (int) Math.floor(at.y()), (int) Math.floor(at.z())))) {
+                return false;
+            }
+            to.add(entity);
+            return true;
+        });
+    }
+
+    /**
+     * Takes out the entities of {@code gone} and puts back the ones of {@code back}; the ids of
+     * the ones put back are updated, so the next step finds them.
+     */
+    private static void swapEntities(World world, java.util.List<EntityCopy.Live> gone,
+                                     java.util.List<EntityCopy.Live> back) {
+        for (EntityCopy.Live entity : gone) {
+            org.bukkit.entity.Entity there = Bukkit.getEntity(entity.id());
+            if (there != null) {
+                there.remove();
+            }
+        }
+        for (int i = 0; i < back.size(); i++) {
+            UUID id = back.get(i).copy().spawn(world);
+            if (id != null) {
+                back.set(i, new EntityCopy.Live(id, back.get(i).copy()));
+            }
+        }
     }
 
     private static void putOrRemove(Long2ObjectOpenHashMap<BlockState> map, long key, BlockState state) {
@@ -1027,7 +1080,8 @@ public final class Engine {
 
     /** Places the previous state of a history part; it can then be redone with //redo. */
     private void revert(Player player, Session session, Batch part, String note) {
-        if (part.before.isEmpty() && part.paramsBefore.isEmpty() && part.biomesBefore.isEmpty()) {
+        if (part.before.isEmpty() && part.paramsBefore.isEmpty() && part.biomesBefore.isEmpty()
+                && part.entitiesAdded.isEmpty() && part.entitiesRemoved.isEmpty()) {
             Chat.error(player, "Nothing to undo here.");
             return;
         }
@@ -1048,6 +1102,7 @@ public final class Engine {
                 progress, () -> {
             MarkerSupport markers = trowel.host().markers();
             part.paramsBefore.forEach((key, values) -> markers.write(world, key, values));
+            swapEntities(world, part.entitiesAdded, part.entitiesRemoved);
             writeBiomes(world, part.biomesBefore);
             trowel.host().changed(world, !part.paramsBefore.isEmpty());
             session.setBusy(false);

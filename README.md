@@ -43,7 +43,7 @@ mvn clean install
 | `wand.material` | WOODEN_AXE | Item used as the selection wand |
 | `axiom.enabled` | true | Axiom support, if AxiomPaper is installed |
 | `axiom.permission` | axiom.default | Axiom permission granted while the player may build |
-| `download.port` | 8125 | Port serving `//schem download` links, 0: off (open it on your host) |
+| `download.port` | 8125 | Port serving `//schem download` and `//schem upload` links, 0: off (open it on your host) |
 | `download.url` | (empty) | Public address of that port, e.g. `http://play.example.com:8125`; empty: `server-ip`, or localhost |
 
 ### Permissions
@@ -561,7 +561,7 @@ Roof, road, river and dashes follow the spline points.
 
 | Command | Effect |
 |---------|--------|
-| `//copy`, `//cut` | Copies around your feet, markers included |
+| `//copy [-e]`, `//cut [-e]` | Copies around your feet, markers and block contents (signs, chests, banners, heads) included; `-e` also takes the entities (item frames, armor stands, displays, paintings...), `//cut -e` removes them. `//paste` puts them back, `//undo` takes them away |
 | `//paste [-a] [-o] [-s]` | Pastes at your feet; `-a` without air, `-o` at the original place, `-s` selects |
 | `//rotate <degrees>`, `//flip [direction]` | Rotates by any angle (40, 77...), flips (marker settings too); fences, panes and walls reconnect after a free angle, computed off the main thread |
 | `//move <n> [direction]` | Moves the selection and its content; `me` moves it exactly where you look, at any angle (the look direction times `n`, rounded to whole blocks) |
@@ -575,11 +575,13 @@ top view, shown on hover.
 
 | Command | Effect |
 |---------|--------|
-| `//schem save <name> [-p] [-c]` | Saves the current selection (`-c`: the clipboard instead, `-p`: private) |
+| `//schem save <name> [-p] [-c] [-e]` | Saves the current selection (`-c`: the clipboard instead, `-p`: private, `-e`: with its entities) |
 | `//schem load <name>` | Loads it back into the clipboard, then `//paste` |
 | `//schem list [search\|page]` | The library, click to load |
 | `//schem info <name>`, `//schem delete <name>` | Thumbnail and details; delete (author only) |
-| `//schem download <name> <schem\|raw>` | A link to download it, valid 10 minutes: `schem` a `.litematic` for Litematica (blocks only: no markers, no sign or chest contents), `raw` Trowel's own `.tsch` file |
+| `//schem download <name> [schem\|litematic\|raw]` | A link to download it, valid 10 minutes: `schem` (default) a WorldEdit `.schem` (Sponge v3, also read by FAWE and Axiom), `litematic` a `.litematic` for Litematica, `raw` Trowel's own `.tsch`. Block contents and entities are in all three, markers only in `raw` |
+| `//schem upload <name> [-p]` | A link to a page that sends a `.schem` (WorldEdit, versions 1 to 3) or a `.tsch` from your computer into the library under that name; works once, 10 minutes, 32 MB at most. Blocks unknown to this version become air |
+| `//schem import <file> <name> [-p]` | Same from a file put in `plugins/Trowel/import/` on the server (`trowel.library.admin`) |
 
 The **Library** window (G key) shows schematics with their thumbnail as a tooltip.
 
