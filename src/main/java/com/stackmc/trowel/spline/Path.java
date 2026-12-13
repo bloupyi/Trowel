@@ -138,6 +138,8 @@ public final class Path {
         List<double[]> pts = new ArrayList<>(points);
         int count = pts.size();
         int segments = closed ? count : count - 1;
+        // A loop with the default settings goes round: three points give a circle.
+        boolean round = closed && t == 0 && b == 0 && c == 0;
         List<double[]> out = new ArrayList<>();
         for (int i = 0; i < segments; i++) {
             double[] p0 = get(pts, i - 1, closed);
@@ -146,12 +148,24 @@ public final class Path {
             double[] p3 = get(pts, i + 2, closed);
             double[] m1 = new double[3];
             double[] m2 = new double[3];
-            for (int k = 0; k < 3; k++) {
-                // Start tangent at p1 and end tangent at p2 (Kochanek-Bartels).
-                m1[k] = (1 - t) * (1 + b) * (1 + c) / 2 * (p1[k] - p0[k]) + (1 - t) * (1 - b) * (1 - c) / 2 * (p2[k] - p1[k]);
-                m2[k] = (1 - t) * (1 + b) * (1 - c) / 2 * (p2[k] - p1[k]) + (1 - t) * (1 - b) * (1 + c) / 2 * (p3[k] - p2[k]);
-            }
             double chord = distance(p1, p2);
+            if (round) {
+                double[] d1 = circleTangent(p0, p1, p2);
+                double[] d2 = circleTangent(p1, p2, p3);
+                double turn = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2])));
+                // Hermite tangent length of a circular arc turning by this angle.
+                double length = turn < 1e-6 ? chord : chord * 2 * Math.tan(turn / 4) / Math.sin(turn / 2);
+                for (int k = 0; k < 3; k++) {
+                    m1[k] = d1[k] * length;
+                    m2[k] = d2[k] * length;
+                }
+            } else {
+                for (int k = 0; k < 3; k++) {
+                    // Start tangent at p1 and end tangent at p2 (Kochanek-Bartels).
+                    m1[k] = (1 - t) * (1 + b) * (1 + c) / 2 * (p1[k] - p0[k]) + (1 - t) * (1 - b) * (1 - c) / 2 * (p2[k] - p1[k]);
+                    m2[k] = (1 - t) * (1 + b) * (1 - c) / 2 * (p2[k] - p1[k]) + (1 - t) * (1 - b) * (1 + c) / 2 * (p3[k] - p2[k]);
+                }
+            }
             int steps = Math.max(2, (int) Math.ceil(chord * 8));
             for (int s = 0; s < steps; s++) {
                 double u = (double) s / steps;
@@ -167,6 +181,22 @@ public final class Path {
         }
         out.add(closed ? pts.get(0).clone() : pts.get(count - 1).clone());
         return out;
+    }
+
+    /** Unit tangent at {@code b} of the circle through {@code a}, {@code b}, {@code c}. */
+    private static double[] circleTangent(double[] a, double[] b, double[] c) {
+        double ab = distance(a, b) * distance(a, b);
+        double bc = distance(b, c) * distance(b, c);
+        double[] d = new double[3];
+        for (int k = 0; k < 3; k++) {
+            d[k] = ab * (c[k] - b[k]) + bc * (b[k] - a[k]);
+        }
+        double len = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (len < 1e-9) {
+            d = new double[]{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+            len = Math.max(1e-9, Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+        }
+        return new double[]{d[0] / len, d[1] / len, d[2] / len};
     }
 
     /** A point, extending the ends (open) or looping (closed). */

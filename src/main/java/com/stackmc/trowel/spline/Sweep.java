@@ -107,7 +107,7 @@ public final class Sweep {
             }
         }
         double reach = o.radii().max() * section.reach() * (o.end() == End.FLAT || o.end() == End.SOFT ? 1 : 1.5)
-                + longest * 0.3 + 2;
+                + longest * (o.closed() ? 0.5 : 0.3) + 2;
         int r = (int) Math.ceil(reach);
         return new Box((int) Math.floor(minX) - r, (int) Math.floor(minY) - r, (int) Math.floor(minZ) - r,
                 (int) Math.floor(maxX) + r, (int) Math.floor(maxY) + r, (int) Math.floor(maxZ) + r);
