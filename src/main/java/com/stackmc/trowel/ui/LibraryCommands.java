@@ -37,6 +37,8 @@ final class LibraryCommands {
 
     private final Trowel trowel;
     private final Commands c;
+    /** Players whose download is being made: one at a time, each holds a whole schematic in memory. */
+    private final java.util.Set<java.util.UUID> exporting = new java.util.HashSet<>();
 
     LibraryCommands(Trowel trowel, Commands commands) {
         this.trowel = trowel;
@@ -171,9 +173,13 @@ final class LibraryCommands {
                 if (!trowel.downloads().running()) {
                     throw new IllegalArgumentException("Downloads are off: set download.port in Trowel's config.yml.");
                 }
+                if (!exporting.add(player.getUniqueId())) {
+                    throw new IllegalArgumentException("A download is already being prepared.");
+                }
                 library.export(entry.name(), format, Bukkit.getUnsafe().getDataVersion(), bytes -> {
+                    exporting.remove(player.getUniqueId());
                     String file = entry.name() + format.extension;
-                    String url = trowel.downloads().offer(file, bytes);
+                    String url = trowel.downloads().offer(player.getUniqueId(), file, bytes);
                     player.sendMessage(Component.text("  [download " + file + "]", NamedTextColor.AQUA)
                             .clickEvent(ClickEvent.openUrl(url))
                             .hoverEvent(HoverEvent.showText(Component.text(url))));
@@ -182,7 +188,10 @@ final class LibraryCommands {
                         case LITEMATIC -> "For Litematica: markers are not included.";
                         case RAW -> "Trowel's own format (.tsch), markers included.";
                     } + " The link works " + SchematicDownloads.LIFETIME_MINUTES + " min.");
-                }, error -> Chat.error(player, "Download: " + error));
+                }, error -> {
+                    exporting.remove(player.getUniqueId());
+                    Chat.error(player, "Download: " + error);
+                });
             }
             case "upload", "up" -> {
                 String name = newName(player, Commands.need(plain, 1, "//schem upload <name> [-p]"));
@@ -190,7 +199,7 @@ final class LibraryCommands {
                     throw new IllegalArgumentException("Uploads are off: set download.port in Trowel's config.yml.");
                 }
                 boolean shared = !Commands.flags(args).contains("p");
-                String url = trowel.downloads().receive(name, bytes -> imported(player, admin, name, shared, bytes));
+                String url = trowel.downloads().receive(player.getUniqueId(), name, bytes -> imported(player, admin, name, shared, bytes));
                 player.sendMessage(Component.text("  [send a .schem or .tsch as " + name + "]", NamedTextColor.AQUA)
                         .clickEvent(ClickEvent.openUrl(url))
                         .hoverEvent(HoverEvent.showText(Component.text(url))));

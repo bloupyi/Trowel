@@ -11,7 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
@@ -25,10 +27,10 @@ public final class SchematicDownloads {
     public static final int LIFETIME_MINUTES = 10;
     public static final int MAX_UPLOAD = 32 << 20;
 
-    private record Offer(String file, byte[] bytes, long expires) {
+    private record Offer(UUID owner, String file, byte[] bytes, long expires) {
     }
 
-    private record Upload(String name, Consumer<byte[]> received, long expires) {
+    private record Upload(UUID owner, String name, Consumer<byte[]> received, long expires) {
     }
 
     private final Map<String, Upload> uploads = new ConcurrentHashMap<>();
@@ -56,6 +58,8 @@ public final class SchematicDownloads {
             return;
         }
         server.createContext("/", this::serve);
+        // One thread per request: a slow client does not hold the others.
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
         String url = settings.downloadUrl().strip();
         String ip = Bukkit.getIp();
@@ -77,25 +81,26 @@ public final class SchematicDownloads {
         return server != null;
     }
 
-    /** @return the link to this file */
-    public String offer(String file, byte[] bytes) {
+    /** @return the link to this file; the owner's previous link stops working, its file leaves the memory */
+    public String offer(UUID owner, String file, byte[] bytes) {
         long now = System.currentTimeMillis();
-        offers.values().removeIf(offer -> offer.expires() < now);
+        offers.values().removeIf(offer -> offer.expires() < now || offer.owner().equals(owner));
         String key = token();
-        offers.put(key, new Offer(file, bytes, now + LIFETIME_MINUTES * 60_000L));
+        offers.put(key, new Offer(owner, file, bytes, now + LIFETIME_MINUTES * 60_000L));
         return base + "/" + key + "/" + file;
     }
 
     /**
      * A link to a page where a file can be sent once; {@code received} gets it on the main thread.
+     * The owner's previous upload link stops working.
      *
      * @param name what the page says the file will become
      */
-    public String receive(String name, Consumer<byte[]> received) {
+    public String receive(UUID owner, String name, Consumer<byte[]> received) {
         long now = System.currentTimeMillis();
-        uploads.values().removeIf(upload -> upload.expires() < now);
+        uploads.values().removeIf(upload -> upload.expires() < now || upload.owner().equals(owner));
         String key = token();
-        uploads.put(key, new Upload(name, received, now + LIFETIME_MINUTES * 60_000L));
+        uploads.put(key, new Upload(owner, name, received, now + LIFETIME_MINUTES * 60_000L));
         return base + "/" + key + "/";
     }
 
@@ -135,14 +140,15 @@ public final class SchematicDownloads {
             exchange.sendResponseHeaders(405, -1);
             return;
         }
-        byte[] bytes = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
-        if (bytes.length > MAX_UPLOAD || bytes.length == 0) {
-            reply(exchange, 413, "text/plain; charset=utf-8", bytes.length == 0 ? "Empty file."
-                    : "File too large: " + (MAX_UPLOAD >> 20) + " MB at most.");
+        // Taken before reading: parallel sends on one link cannot each hold a file in memory.
+        if (!uploads.remove(key, upload)) {
+            exchange.sendResponseHeaders(404, -1);
             return;
         }
-        if (uploads.remove(key) == null) {
-            exchange.sendResponseHeaders(404, -1);
+        byte[] bytes = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
+        if (bytes.length > MAX_UPLOAD || bytes.length == 0) {
+            reply(exchange, 413, "text/plain; charset=utf-8", (bytes.length == 0 ? "Empty file."
+                    : "File too large: " + (MAX_UPLOAD >> 20) + " MB at most.") + " Ask for a new link in game.");
             return;
         }
         Bukkit.getScheduler().runTask(plugin, () -> upload.received().accept(bytes));

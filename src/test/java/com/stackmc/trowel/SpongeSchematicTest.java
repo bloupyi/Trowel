@@ -247,6 +247,102 @@ class SpongeSchematicTest {
         assertThrows(IOException.class, () -> SchematicLibrary.parse(new byte[]{1, 2, 3}, 1000));
     }
 
+    /** A Trowel file with these raw fields after the header. */
+    private static byte[] tsch(int[] corners, List<String> palette, int count, int[] cells, int entities)
+            throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
+            out.writeInt(0x54534348);
+            out.writeInt(3);
+            for (int value : corners) {
+                out.writeInt(value);
+            }
+            out.writeInt(palette.size());
+            for (String state : palette) {
+                out.writeUTF(state);
+            }
+            out.writeInt(count);
+            for (int value : cells) {
+                out.writeInt(value);
+            }
+            out.writeInt(0);
+            out.writeInt(0);
+            out.writeInt(entities);
+            for (int i = 0; i < entities; i++) {
+                out.write(new byte[8 * 3 + 4 * 2 + 4 * 9]);
+                out.writeInt(0);
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+    @Test
+    @DisplayName("An uploaded Trowel file is checked before anything is allocated or placed")
+    void hostileTrowelFiles() throws IOException {
+        int[] unit = {0, 0, 0, 1, 1, 1};
+        List<String> stone = List.of("minecraft:stone");
+        assertInstanceOf(SchematicLibrary.Raw.class,
+                SchematicLibrary.parse(tsch(unit, stone, 1, new int[]{1, 1, 1, 0}, 2), 1000));
+        // Half a billion cells announced in a few bytes.
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(tsch(unit, stone, 500_000_000, new int[0], 0), 1000));
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(tsch(unit, stone, -1, new int[0], 0), 1000));
+        // A block outside the announced size, or with a state the palette does not have.
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(tsch(unit, stone, 1, new int[]{900, 0, 0, 0}, 0), 1000));
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(tsch(unit, stone, 1, new int[]{0, 0, 0, 7}, 0), 1000));
+        // Corners whose size overflows an int, which made the volume check pass.
+        int[] huge = {0, Integer.MIN_VALUE, 0, 0, Integer.MAX_VALUE - 1, 0};
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(tsch(huge, stone, 0, new int[0], 0), 1000));
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(
+                tsch(unit, stone, 0, new int[0], SchematicLibrary.MAX_ENTITIES + 1), 1000));
+    }
+
+    private static byte[] schem(Map<String, Object> palette, byte[] data, int width, List<Object> tiles,
+                                List<Object> entities) throws IOException {
+        Map<String, Object> blocks = new LinkedHashMap<>();
+        blocks.put("Palette", palette);
+        blocks.put("Data", data);
+        blocks.put("BlockEntities", tiles);
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("Version", 3);
+        s.put("DataVersion", DATA_VERSION);
+        s.put("Width", (short) width);
+        s.put("Height", (short) 1);
+        s.put("Length", (short) 1);
+        s.put("Blocks", blocks);
+        s.put("Entities", entities);
+        return Nbt.writeGzip(new LinkedHashMap<>(Map.of("Schematic", s)));
+    }
+
+    @Test
+    @DisplayName("An uploaded .schem keeps only the states its blocks use, and is checked before allocating")
+    void hostileSchemFiles() throws IOException {
+        Map<String, Object> palette = new LinkedHashMap<>();
+        for (int i = 0; i < 5000; i++) {
+            palette.put("minecraft:stone_" + i, i);
+        }
+        SpongeSchematic.Imported back = assertInstanceOf(SpongeSchematic.Imported.class,
+                SchematicLibrary.parse(schem(palette, new byte[]{3, 3}, 2, new ArrayList<>(), new ArrayList<>()), 1000));
+        assertEquals(List.of("minecraft:stone_3"), back.palette());
+        // 60000 blocks announced, 2 given.
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(
+                schem(palette, new byte[]{3, 3}, 60000, new ArrayList<>(), new ArrayList<>()), 100000));
+        Map<String, Object> outside = new LinkedHashMap<>();
+        outside.put("Pos", new int[]{5000, 0, 0});
+        outside.put("Id", "minecraft:chest");
+        back = assertInstanceOf(SpongeSchematic.Imported.class, SchematicLibrary.parse(
+                schem(palette, new byte[]{3, 3}, 2, new ArrayList<>(List.of(outside)), new ArrayList<>()), 1000));
+        assertTrue(back.tiles().isEmpty());
+        List<Object> entities = new ArrayList<>();
+        for (int i = 0; i <= SchematicLibrary.MAX_ENTITIES; i++) {
+            Map<String, Object> entity = new LinkedHashMap<>();
+            entity.put("Id", "minecraft:armor_stand");
+            entity.put("Pos", new ArrayList<>(List.of(0.5, 0.0, 0.5)));
+            entities.add(entity);
+        }
+        assertThrows(IOException.class, () -> SchematicLibrary.parse(
+                schem(palette, new byte[]{3, 3}, 2, new ArrayList<>(), entities), 1000));
+    }
+
     @Test
     @DisplayName("A hostile file announcing a huge array is refused without allocating it")
     void nbtBudget() throws IOException {

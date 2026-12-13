@@ -366,7 +366,7 @@ public final class SchematicLibrary {
                             entry.createdAt());
                 };
                 Bukkit.getScheduler().runTask(plugin, () -> done.accept(bytes));
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 Bukkit.getScheduler().runTask(plugin, () -> failed.accept("could not read (" + e.getMessage() + ")."));
             }
         });
@@ -374,11 +374,20 @@ public final class SchematicLibrary {
 
     static Raw read(File file) throws IOException {
         try (FileInputStream in = new FileInputStream(file)) {
-            return read(in);
+            return read(in, Long.MAX_VALUE);
         }
     }
 
-    static Raw read(java.io.InputStream stream) throws IOException {
+    /** At most this many entities in a file brought from elsewhere: each is spawned in one tick when pasted. */
+    static final int MAX_ENTITIES = 4096;
+
+    /**
+     * @param maxVolume a file brought from elsewhere: larger ones are refused, and every count and
+     *                  position is checked before anything is allocated; {@link Long#MAX_VALUE} for the library
+     */
+    static Raw read(java.io.InputStream stream, long maxVolume) throws IOException {
+        boolean checked = maxVolume != Long.MAX_VALUE;
+        long[] left = {checked ? maxVolume * 16 + (64L << 20) : Long.MAX_VALUE};
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(stream)))) {
             if (in.readInt() != MAGIC) {
                 throw new IOException("unknown format");
@@ -387,38 +396,56 @@ public final class SchematicLibrary {
             if (version > VERSION) {
                 throw new IOException("made by a newer Trowel");
             }
-            Box bounds = new Box(in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt());
-            int states = in.readInt();
+            int[] corners = {in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt()};
+            long volume = 1;
+            for (int axis = 0; axis < 3; axis++) {
+                volume *= Math.abs((long) corners[axis + 3] - corners[axis]) + 1;
+                if (checked && volume > maxVolume) {
+                    throw new IOException("larger than the maximum, " + maxVolume + " blocks");
+                }
+            }
+            Box bounds = new Box(corners[0], corners[1], corners[2], corners[3], corners[4], corners[5]);
+            int states = count(in.readInt(), checked ? volume : Integer.MAX_VALUE, 16, left);
             List<String> palette = new ArrayList<>(states);
             for (int i = 0; i < states; i++) {
-                palette.add(in.readUTF());
+                String state = in.readUTF();
+                spend(left, 2L * state.length());
+                palette.add(state);
             }
-            int count = in.readInt();
+            int count = count(in.readInt(), checked ? volume : Integer.MAX_VALUE / 4, 16, left);
             int[] cells = new int[count * 4];
             for (int i = 0; i < cells.length; i++) {
                 cells[i] = in.readInt();
+                if (checked && i % 4 == 3 && (cells[i] < 0 || cells[i] >= states
+                        || !bounds.contains(cells[i - 3], cells[i - 2], cells[i - 1]))) {
+                    throw new IOException("damaged block data");
+                }
             }
-            int paramCount = in.readInt();
+            int paramCount = count(in.readInt(), checked ? count : Integer.MAX_VALUE, 64, left);
             Map<long[], Map<String, String>> params = new LinkedHashMap<>();
             for (int i = 0; i < paramCount; i++) {
                 long[] at = {in.readInt(), in.readInt(), in.readInt()};
-                int n = in.readInt();
+                int n = count(in.readInt(), Integer.MAX_VALUE, 64, left);
                 Map<String, String> values = new LinkedHashMap<>();
                 for (int j = 0; j < n; j++) {
-                    values.put(in.readUTF(), in.readUTF());
+                    String key = in.readUTF();
+                    String value = in.readUTF();
+                    spend(left, 2L * (key.length() + value.length()));
+                    values.put(key, value);
                 }
                 params.put(at, values);
             }
             Map<long[], byte[]> tiles = new LinkedHashMap<>();
-            int tileCount = version >= 2 ? in.readInt() : 0;
+            int tileCount = version >= 2 ? count(in.readInt(), checked ? count : Integer.MAX_VALUE, 64, left) : 0;
             for (int i = 0; i < tileCount; i++) {
                 long[] at = {in.readInt(), in.readInt(), in.readInt()};
-                byte[] bytes = new byte[in.readInt()];
+                byte[] bytes = new byte[count(in.readInt(), Integer.MAX_VALUE, 1, left)];
                 in.readFully(bytes);
                 tiles.put(at, bytes);
             }
             List<EntityCopy> entities = new ArrayList<>();
-            int entityCount = version >= 3 ? in.readInt() : 0;
+            int entityCount = version >= 3 ? count(in.readInt(), checked ? MAX_ENTITIES : Integer.MAX_VALUE, 128, left)
+                    : 0;
             for (int i = 0; i < entityCount; i++) {
                 double x = in.readDouble();
                 double y = in.readDouble();
@@ -429,11 +456,27 @@ public final class SchematicLibrary {
                 for (int j = 0; j < 9; j++) {
                     turn[j] = in.readInt();
                 }
-                byte[] bytes = new byte[in.readInt()];
+                byte[] bytes = new byte[count(in.readInt(), Integer.MAX_VALUE, 1, left)];
                 in.readFully(bytes);
                 entities.add(new EntityCopy(x, y, z, yaw, pitch, turn, bytes));
             }
             return new Raw(bounds, palette, cells, params, tiles, entities);
+        }
+    }
+
+    /** A count read from a file, refused if negative, above {@code max}, or past what may still be allocated. */
+    private static int count(int n, long max, long unit, long[] left) throws IOException {
+        if (n < 0 || n > max) {
+            throw new IOException("damaged file");
+        }
+        spend(left, unit * n);
+        return n;
+    }
+
+    private static void spend(long[] left, long bytes) throws IOException {
+        left[0] -= bytes;
+        if (left[0] < 0) {
+            throw new IOException("too large");
         }
     }
 
@@ -510,11 +553,7 @@ public final class SchematicLibrary {
             throw new IOException("not a schematic: .schem (WorldEdit) or .tsch (Trowel) expected");
         }
         if (head == MAGIC) {
-            Raw raw = read(new java.io.ByteArrayInputStream(bytes));
-            if ((long) raw.bounds().width() * raw.bounds().height() * raw.bounds().depth() > maxVolume) {
-                throw new IOException(raw.bounds().size() + " is larger than the maximum, " + maxVolume + " blocks");
-            }
-            return raw;
+            return read(new java.io.ByteArrayInputStream(bytes), maxVolume);
         }
         Map<String, Object> root = Nbt.readGzip(bytes, maxVolume * 16 + (64L << 20));
         if (!SpongeSchematic.is(root)) {
