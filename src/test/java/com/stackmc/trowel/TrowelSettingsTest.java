@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TrowelSettingsTest {
 
-    private static final TrowelSettings SETTINGS = new TrowelSettings(50_000, 8_192, 25, 1_024, 5_000_000, 16_384,
+    private static final TrowelSettings SETTINGS = new TrowelSettings(50_000, 8_192, 25, 15, 1_024, 5_000_000, 16_384,
             160, 64, 30, Material.WOODEN_AXE, true, "axiom.default", 0, "");
 
     private static Permissible with(Map<String, Boolean> permissions) {

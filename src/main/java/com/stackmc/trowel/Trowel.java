@@ -59,7 +59,6 @@ import java.util.UUID;
 @Accessors(fluent = true)
 public final class Trowel implements TrowelApi {
 
-    private static final long KEEP_MILLIS = 15 * 60 * 1000L;
     public static final float FLY_SPEED = 0.1f;
     public static final float WALK_SPEED = 0.2f;
 
@@ -199,26 +198,40 @@ public final class Trowel implements TrowelApi {
         return sessions.get(player.getUniqueId());
     }
 
+    /**
+     * The player left: their running operation is cancelled (what was already placed stays in
+     * their history, so //undo still works when they come back) and their session is kept for
+     * {@code limits.session-keep-minutes}.
+     */
     public void forget(Player player) {
         if (noclip != null) {
             noclip.forget(player);
         }
-        departed.put(player.getUniqueId(), System.currentTimeMillis());
+        Session session = sessions.get(player.getUniqueId());
+        if (session != null && session.isBusy() && session.getRunning() != null) {
+            session.getRunning().cancel();
+        }
+        if (settings.sessionKeepMinutes() == 0 && session != null && !session.isBusy()) {
+            sessions.remove(player.getUniqueId());
+        } else {
+            departed.put(player.getUniqueId(), System.currentTimeMillis());
+        }
         hosts.forget(player);
         if (hud != null) {
             hud.forget(player);
         }
     }
 
-    /** Drops the sessions of players gone for more than {@link #KEEP_MILLIS}, once their operation is over. */
+    /** Drops the sessions of players gone for more than {@code limits.session-keep-minutes}, once their operation is over. */
     private void sweep() {
         long now = System.currentTimeMillis();
+        long keep = settings.sessionKeepMinutes() * 60_000L;
         departed.entrySet().removeIf(entry -> {
             if (plugin.getServer().getPlayer(entry.getKey()) != null) {
                 return true;
             }
             Session session = sessions.get(entry.getKey());
-            if (now - entry.getValue() < KEEP_MILLIS || (session != null && session.isBusy())) {
+            if (now - entry.getValue() < keep || (session != null && session.isBusy())) {
                 return false;
             }
             sessions.remove(entry.getKey());
