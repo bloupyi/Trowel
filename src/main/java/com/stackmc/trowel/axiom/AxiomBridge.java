@@ -1,7 +1,9 @@
 package com.stackmc.trowel.axiom;
 
 import com.stackmc.trowel.Chat;
+import com.moulberry.axiom.AxiomPaper;
 import com.stackmc.trowel.Trowel;
+import com.stackmc.trowel.TrowelPlugin;
 import com.stackmc.trowel.api.Box;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -18,13 +20,22 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.PluginEnableEvent;
+import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionAttachment;
+import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.yaml.snakeyaml.Yaml;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,12 +53,20 @@ import java.util.logging.Level;
  * use: Axiom only places and breaks inside the buildable area, block by block and chunk by
  * chunk. Its world, game mode, teleport, time and entity actions are refused elsewhere.</p>
  *
- * <p>AxiomPaper is not a compile dependency: everything goes through reflection, and without it
- * this bridge does nothing.</p>
+ * <p>The server side of Axiom is built into Trowel ({@code com.moulberry.axiom}, ported from
+ * AxiomPaper 6.0.1, MIT license) and started here. If the AxiomPaper plugin is installed it wins:
+ * the built-in copy stays off and this bridge hooks into the plugin instead. Both are reached
+ * the same way, through reflection on the classes of whichever runs.</p>
  */
 public final class AxiomBridge implements Listener {
 
     public static final String PLUGIN_NAME = "AxiomPaper";
+    /** The AxiomPaper release the built-in copy comes from. */
+    public static final String VERSION = "6.0.1";
+    /** Without it a player never gets the Axiom permission from Trowel. */
+    public static final String PERMISSION = "trowel.axiom";
+    /** AxiomPaper's own bypass of protection plugins: Trowel's checks step aside too. */
+    public static final String BYPASS = "axiomadmin.bypass_region_checks";
     private static final String BASE = "com.moulberry.axiom.";
     private static final int REFRESH_TICKS = 10;
 
@@ -55,12 +74,19 @@ public final class AxiomBridge implements Listener {
     /** Where each player may build with Axiom, read off the main thread by AxiomPaper. */
     private final Map<UUID, Access> access = new ConcurrentHashMap<>();
     private final Map<UUID, PermissionAttachment> grants = new HashMap<>();
+    private final List<Permission> permissions = new ArrayList<>();
     private final Map<String, Method> getters = new ConcurrentHashMap<>();
     /** Worlds Axiom changed since the last notice to the host. */
     private final java.util.Set<UUID> edited = ConcurrentHashMap.newKeySet();
     private BukkitTask task;
-    private Plugin axiom;
+    /** Classes of the Axiom server side in use, {@code null} until hooked. */
+    private ClassLoader axiom;
+    private String version;
+    /** The copy built into Trowel, when the AxiomPaper plugin is not installed. */
+    private AxiomPaper builtIn;
     private String failure;
+    /** Off once Trowel is disabled: the hook registered in AxiomPaper then allows everything. */
+    private volatile boolean live;
 
     private record Access(UUID world, Box bounds) {
 
@@ -85,12 +111,47 @@ public final class AxiomBridge implements Listener {
         }
         trowel.plugin().getServer().getPluginManager().registerEvents(this, trowel.plugin());
         Plugin found = Bukkit.getPluginManager().getPlugin(PLUGIN_NAME);
-        if (found != null && found.isEnabled()) {
-            hook(found);
+        if (found != null) {
+            if (found.isEnabled()) {
+                hook(found.getClass().getClassLoader(), found.getPluginMeta().getVersion());
+            }
+            return;
+        }
+        File folder = new File(trowel.plugin().getDataFolder(), "axiom");
+        try {
+            importAxiomPaperData(folder);
+            registerPermissions();
+            builtIn = new AxiomPaper(trowel.plugin(), folder, trowel.settings().axiomProtocolVersion(),
+                    trowel.settings().axiomUnsupportedVersion());
+            builtIn.enable();
+        } catch (RuntimeException | LinkageError e) {
+            failure = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
+            trowel.plugin().getLogger().log(Level.WARNING, "Could not start Axiom.", e);
+            if (builtIn != null) {
+                builtIn.disable();
+                builtIn = null;
+            }
+            return;
+        }
+        hook(AxiomPaper.class.getClassLoader(), VERSION);
+    }
+
+    /** The files of a former AxiomPaper (config, blueprints, heightmaps), copied once. */
+    private void importAxiomPaperData(File folder) {
+        File old = new File(trowel.plugin().getDataFolder().getParentFile(), PLUGIN_NAME);
+        if (folder.exists() || !old.isDirectory()) {
+            return;
+        }
+        try {
+            TrowelPlugin.copy(old.toPath(), folder.toPath());
+            trowel.plugin().getLogger().info("Imported the AxiomPaper files into plugins/Trowel/axiom.");
+        } catch (IOException e) {
+            trowel.plugin().getLogger().log(Level.WARNING, "Could not import plugins/AxiomPaper", e);
         }
     }
 
     public void disable() {
+        live = false;
         if (task != null) {
             task.cancel();
         }
@@ -98,6 +159,32 @@ public final class AxiomBridge implements Listener {
         grants.clear();
         access.clear();
         HandlerList.unregisterAll(this);
+        if (builtIn != null) {
+            builtIn.disable();
+            builtIn = null;
+        }
+        permissions.forEach(Bukkit.getPluginManager()::removePermission);
+        permissions.clear();
+    }
+
+    /** The axiom.* permissions, declared by Trowel only while its built-in Axiom runs. */
+    private void registerPermissions() {
+        Map<String, Object> raw;
+        try (InputStream in = trowel.plugin().getResource("axiom/permissions.yml")) {
+            // Plain YAML: Bukkit's configuration would split the dotted permission names.
+            raw = in == null ? null : new Yaml().load(new InputStreamReader(in, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            raw = null;
+        }
+        if (raw == null) {
+            return;
+        }
+        for (Permission permission : Permission.loadPermissions(raw, "Bad Axiom permission %s", PermissionDefault.OP)) {
+            if (Bukkit.getPluginManager().getPermission(permission.getName()) == null) {
+                Bukkit.getPluginManager().addPermission(permission);
+                permissions.add(permission);
+            }
+        }
     }
 
     /**
@@ -118,8 +205,14 @@ public final class AxiomBridge implements Listener {
     /** AxiomPaper may enable after us. */
     @EventHandler
     public void onPluginEnable(PluginEnableEvent event) {
-        if (axiom == null && PLUGIN_NAME.equals(event.getPlugin().getName())) {
-            hook(event.getPlugin());
+        if (!PLUGIN_NAME.equals(event.getPlugin().getName())) {
+            return;
+        }
+        if (builtIn != null) {
+            trowel.plugin().getLogger().warning("AxiomPaper was loaded while Trowel's built-in Axiom runs: "
+                    + "restart the server so that only one of them answers the mod.");
+        } else if (axiom == null) {
+            hook(event.getPlugin().getClass().getClassLoader(), event.getPlugin().getPluginMeta().getVersion());
         }
     }
 
@@ -129,8 +222,7 @@ public final class AxiomBridge implements Listener {
         grants.remove(event.getPlayer().getUniqueId());
     }
 
-    private void hook(Plugin found) {
-        ClassLoader loader = found.getClass().getClassLoader();
+    private void hook(ClassLoader loader, String version) {
         try {
             registerIntegration(loader);
             listen(loader, "AxiomModifyWorldEvent", (event, player) -> {
@@ -159,16 +251,22 @@ public final class AxiomBridge implements Listener {
                     + "Axiom stays under its own rules.", e);
             return;
         }
-        axiom = found;
+        axiom = loader;
+        this.version = version;
+        live = true;
         task = Bukkit.getScheduler().runTaskTimer(trowel.plugin(), this::refresh, 1L, REFRESH_TICKS);
-        trowel.plugin().getLogger().info("Axiom active, only where building is allowed (permission "
-                + trowel.settings().axiomPermission() + ").");
+        trowel.plugin().getLogger().info("Axiom active (" + (builtIn != null ? "built in, " : "AxiomPaper plugin ") + version
+                + "), only where building is allowed (permission " + String.join(", ", trowel.settings().axiomPermissions()) + ").");
     }
 
     // ------------------------------------------------------------------ access
 
     private boolean allowed(Player player) {
         return access.containsKey(player.getUniqueId());
+    }
+
+    private static boolean bypasses(Player player) {
+        return player.hasPermission(BYPASS);
     }
 
     /**
@@ -178,10 +276,10 @@ public final class AxiomBridge implements Listener {
      * from its own threads.</p>
      */
     private void refresh() {
-        String node = trowel.settings().axiomPermission();
+        List<String> nodes = trowel.settings().axiomPermissions();
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID id = player.getUniqueId();
-            boolean allowed = trowel.host().denyEdit(player) == null;
+            boolean allowed = player.hasPermission(PERMISSION) && trowel.host().denyEdit(player) == null;
             if (allowed) {
                 access.put(id, new Access(player.getWorld().getUID(), trowel.host().bounds(player, player.getWorld())));
             } else {
@@ -190,7 +288,9 @@ public final class AxiomBridge implements Listener {
             PermissionAttachment attachment = grants.get(id);
             if (allowed && attachment == null) {
                 attachment = player.addAttachment(trowel.plugin());
-                attachment.setPermission(node, true);
+                for (String node : nodes) {
+                    attachment.setPermission(node, true);
+                }
                 grants.put(id, attachment);
                 changed(player, true);
             } else if (!allowed && attachment != null) {
@@ -227,12 +327,21 @@ public final class AxiomBridge implements Listener {
 
     // ------------------------------------------------------------------- state
 
+    /** Running, built in or as the AxiomPaper plugin. */
     public boolean present() {
-        return Bukkit.getPluginManager().getPlugin(PLUGIN_NAME) != null;
+        return builtIn != null || Bukkit.getPluginManager().getPlugin(PLUGIN_NAME) != null;
     }
 
     public boolean hooked() {
         return axiom != null;
+    }
+
+    public boolean builtIn() {
+        return builtIn != null;
+    }
+
+    public String version() {
+        return version;
     }
 
     public String failure() {
@@ -261,9 +370,9 @@ public final class AxiomBridge implements Listener {
             return null;
         }
         try {
-            return Class.forName(BASE + "AxiomPaper", true, axiom.getClass().getClassLoader()).getField("PLUGIN").get(null);
+            return Class.forName(BASE + "AxiomPaper", true, axiom).getField("PLUGIN").get(null);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            return axiom;
+            return null;
         }
     }
 
@@ -284,7 +393,7 @@ public final class AxiomBridge implements Listener {
                 return;
             }
             Player player = playerOf(event);
-            if (player == null) {
+            if (player == null || bypasses(player)) {
                 return;
             }
             boolean ok = decide.test(event, player);
@@ -363,14 +472,14 @@ public final class AxiomBridge implements Listener {
         Object proxy = Proxy.newProxyInstance(loader, new Class<?>[]{custom}, (self, method, args) -> switch (method.getName()) {
             case "canBreakBlock" -> {
                 Block block = (Block) args[1];
-                yield canEdit((Player) args[0], block.getWorld(), block.getX(), block.getY(), block.getZ());
+                yield !live || canEdit((Player) args[0], block.getWorld(), block.getX(), block.getY(), block.getZ());
             }
             case "canPlaceBlock" -> {
                 Location location = (Location) args[1];
-                yield canEdit((Player) args[0], location.getWorld(), location.getBlockX(), location.getBlockY(),
+                yield !live || canEdit((Player) args[0], location.getWorld(), location.getBlockX(), location.getBlockY(),
                         location.getBlockZ());
             }
-            case "checkSection" -> section((Player) args[0], (World) args[1], (int) args[2], (int) args[3],
+            case "checkSection" -> !live ? all : section((Player) args[0], (World) args[1], (int) args[2], (int) args[3],
                     (int) args[4], all, none, fromBoxes, box);
             case "hashCode" -> System.identityHashCode(self);
             case "equals" -> self == args[0];

@@ -19,13 +19,19 @@ buildable area of a player's own plot.
 
 - Paper 26.2, Java 25.
 - Drop `Trowel-1.0.0.jar` into `plugins/`.
-- Optional: [AxiomPaper](https://axiom.moulberry.com/) for the Axiom client mod (see [Axiom](#axiom)).
+- Nothing else for the Axiom client mod: its server side is built in (see [Axiom](#axiom)).
 
 Build from source:
 
 ```bash
-mvn clean install
+./gradlew build                     # build/libs/Trowel-1.0.0.jar
+./gradlew publishToMavenLocal       # for plugins that depend on Trowel (Celeste)
 ```
+
+Trowel compiles against Paper's server internals (for the Axiom port), through paperweight and
+a Paper dev bundle. `gradle.properties` points at `26.2.local-SNAPSHOT`, the BlurpWorld fork,
+published once with `./gradlew -PpublishDevBundle :paper-server:publishDevBundlePublicationToMavenLocal`
+in BlurpWorld. To build against a published Paper instead: `./gradlew build -PpaperVersion=26.2.build.134-stable`.
 
 ### Configuration (`plugins/Trowel/config.yml`)
 
@@ -41,8 +47,10 @@ mvn clean install
 | `tools.max-brush-size` | 64 | Largest brush radius |
 | `tools.stroke-ticks` | 30 | Brush strokes closer than this are undone together |
 | `wand.material` | WOODEN_AXE | Item used as the selection wand |
-| `axiom.enabled` | true | Axiom support, if AxiomPaper is installed |
-| `axiom.permission` | axiom.default | Axiom permission granted while the player may build |
+| `axiom.enabled` | true | Axiom support (restart); Axiom's own settings are in `axiom/config.yml` |
+| `axiom.permission` | axiom.default | Axiom permission (one node or a list) granted while the player may build |
+| `axiom.protocol-version` | 10 | Axiom API version expected from the mod (restart) |
+| `axiom.unsupported-version` | warn | Mod on another API version: `kick`, `warn` or `ignore` |
 | `download.port` | 8125 | Port serving `//schem download` and `//schem upload` links, 0: off (open it on your host) |
 | `download.url` | (empty) | Public address of that port, e.g. `http://play.example.com:8125`; empty: `server-ip`, or localhost |
 
@@ -56,6 +64,8 @@ mvn clean install
 | `trowel.limit.chunks.<n>` | - | Chunks an operation may read, instead of `limits.max-chunks` |
 | `trowel.bypass.limit` | op | Both limits at the hard caps |
 | `trowel.reload` | op | `/trowel reload`, and `/trowel limits <player>` |
+| `trowel.axiom` | everyone | Get the Axiom permission (`axiom.permission`) where Trowel lets you build |
+| `axiom.*`, `axiomadmin.bypass_region_checks` | | Axiom's own permissions, unchanged from AxiomPaper |
 
 `/trowel limits` shows your effective limits. No permission goes past `limits.hard-max-blocks`
 and `limits.hard-max-chunks`.
@@ -653,10 +663,22 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
 
 ### Axiom
 
-If the server runs AxiomPaper, the Axiom mod works too, but only where Trowel does:
+The server side of the Axiom mod is built into Trowel: the code of AxiomPaper 6.0.1 for
+Minecraft 26.2 (MIT license, `com.moulberry.axiom`), run by Trowel instead of as a plugin of its
+own. Its settings, blueprints and heightmaps live in `plugins/Trowel/axiom/` (copied once from
+`plugins/AxiomPaper/` if there is one), `/axiompaperdebug` and `/axiompapermigrateconfig` work as
+before, and so do its LuckPerms, CoreProtect, ViaVersion, WorldGuard and PlotSquared support.
+`axiom.protocol-version` is the Axiom API version announced to the mod: raising it lets a newer
+mod in as long as Axiom did not change its packets.
 
-- the Axiom permission (`axiom.permission`) is only granted while the player may build, and
-  removed as soon as they leave;
+If the AxiomPaper plugin is installed anyway, it wins: the built-in copy stays off and Trowel
+hooks into the plugin instead. Either way the Axiom mod works only where Trowel does:
+
+- the Axiom permission (`axiom.permission`) is only granted to players with `trowel.axiom`
+  (everyone by default) while they may build, and removed as soon as they leave;
+- other Axiom permissions (`axiom.entity.*`, `axiom.blueprint.*`, ... from your permission
+  plugin) still apply, inside the same area; `axiomadmin.bypass_region_checks` lifts
+  Trowel's area checks as it lifts AxiomPaper's own;
 - Trowel hooks into Axiom's protection hook, the one PlotSquared and WorldGuard use: Axiom only
   places and breaks inside the buildable area. Its world, game mode, teleport, time and entity
   actions are refused elsewhere.
@@ -721,7 +743,7 @@ dependencies:
       join-classpath: true
 ```
 
-and in Maven (after `mvn install` of Trowel):
+and in Maven (after `./gradlew publishToMavenLocal` in Trowel):
 
 ```xml
 <dependency>

@@ -1006,7 +1006,8 @@ public final class Commands {
             return;
         }
         if (!bridge.present()) {
-            Chat.info(player, "AxiomPaper is not installed on this server.");
+            Chat.error(player, "Axiom could not start on this server"
+                    + (bridge.failure() == null ? " (see the startup log)." : ": " + bridge.failure()));
             return;
         }
         if (!bridge.hooked()) {
@@ -1014,7 +1015,10 @@ public final class Commands {
                     + (bridge.failure() == null ? "." : ": " + bridge.failure()));
             return;
         }
-        Chat.info(player, "Axiom for you: ", bridge.activeFor(player) ? "active here" : "paused");
+        Chat.info(player, "Axiom " + bridge.version() + ": ", bridge.builtIn()
+                ? "built into Trowel (API " + trowel.settings().axiomProtocolVersion() + ")" : "AxiomPaper plugin");
+        Chat.info(player, "Axiom for you: ", bridge.activeFor(player) ? "active here"
+                : player.hasPermission(AxiomBridge.PERMISSION) ? "paused" : "off (no " + AxiomBridge.PERMISSION + ")");
         Chat.hint(player, bridge.usesAxiom(player) ? "Your client has Axiom." : "Your client does not have Axiom, or is not connected yet.");
         Chat.hint(player, "Active only where you are allowed to build, "
                 + "and only inside the buildable area.");

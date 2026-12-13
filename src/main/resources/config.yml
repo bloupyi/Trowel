@@ -35,12 +35,21 @@ wand:
   material: WOODEN_AXE
 
 axiom:
-  # Compatibility with the Axiom mod (AxiomPaper plugin): Axiom is only active where the host
-  # plugin lets the player build, and only inside the buildable area.
+  # The Axiom mod: its server side is built into Trowel (from AxiomPaper 6.0.1); if the
+  # AxiomPaper plugin is installed, it is used instead. Axiom is only active where the host
+  # plugin lets the player build, and only inside the buildable area. Needs a restart.
+  # Axiom's own settings (limits, blueprints, entities...) are in axiom/config.yml.
   enabled: true
-  # Axiom permission granted while the player may build. axiom.default suits a public
-  # server; axiom.all grants everything.
+  # Axiom permission granted while the player may build: one node or a list, e.g.
+  # [axiom.default, axiom.entity.*]. axiom.default suits a public server; axiom.all grants
+  # everything. Players without trowel.axiom never get it.
   permission: axiom.default
+  # Axiom API version expected from the mod (10 for AxiomPaper 6.0.1). Raising it lets a newer
+  # mod in, as long as Axiom did not change its packets. Needs a restart.
+  protocol-version: 10
+  # A mod on another API version: kick the player, warn (Axiom off for them, with a message)
+  # or ignore (no kick and no chat message).
+  unsupported-version: warn
 
 download:
   # //schem download gives a link to a library schematic, as a WorldEdit file (schem), a
