@@ -38,6 +38,8 @@ final class LibraryCommands {
     private final Trowel trowel;
     private final Commands c;
     /** Players whose download is being made: one at a time, each holds a whole schematic in memory. */
+    /** Overwrites and deletes anyone's schematics, and is the only one to bring files in. */
+    static final String ADMIN = "trowel.library.admin";
     private final java.util.Set<java.util.UUID> exporting = new java.util.HashSet<>();
 
     LibraryCommands(Trowel trowel, Commands commands) {
@@ -51,12 +53,14 @@ final class LibraryCommands {
                 "The shared library: save stores the selection (-c: the clipboard instead, -p: private, -e: with "
                         + "its entities), load brings it back, list shows the thumbnails, download gives a link to the "
                         + "file (schem: WorldEdit, litematic: Litematica, raw: Trowel's own), upload gives a link to "
-                        + "send a .schem or .tsch into the library, import takes one from plugins/Trowel/import.",
+                        + "send a .schem or .tsch into the library, import takes one from plugins/Trowel/import "
+                        + "(upload and import: admins only, trowel.library.admin).",
                 this::schem,
                 (player, args) -> args.length == 1
-                        ? Commands.filter(List.of("save", "load", "list", "info", "download", "upload", "import",
-                        "delete"), args[0])
-                        : args.length == 2 && args[0].equalsIgnoreCase("import")
+                        ? Commands.filter(player.hasPermission(ADMIN)
+                        ? List.of("save", "load", "list", "info", "download", "upload", "import", "delete")
+                        : List.of("save", "load", "list", "info", "download", "delete"), args[0])
+                        : args.length == 2 && args[0].equalsIgnoreCase("import") && player.hasPermission(ADMIN)
                         ? Commands.filter(importable(), args[1])
                         : args.length == 2 && !args[0].equalsIgnoreCase("save") && !args[0].equalsIgnoreCase("upload")
                         ? Commands.filter(trowel.library().list(player.getUniqueId(), "").stream()
@@ -88,7 +92,7 @@ final class LibraryCommands {
         String sub = args.length == 0 ? "list" : args[0].toLowerCase(Locale.ROOT);
         String[] plain = Commands.plain(args);
         SchematicLibrary library = trowel.library();
-        boolean admin = player.hasPermission("trowel.library.admin");
+        boolean admin = player.hasPermission(ADMIN);
         switch (sub) {
             case "save" -> {
                 String name = Commands.need(plain, 1, "//schem save <name> [-p]").toLowerCase(Locale.ROOT);
@@ -194,6 +198,7 @@ final class LibraryCommands {
                 });
             }
             case "upload", "up" -> {
+                denyImport(player);
                 String name = newName(player, Commands.need(plain, 1, "//schem upload <name> [-p]"));
                 if (!trowel.downloads().running()) {
                     throw new IllegalArgumentException("Uploads are off: set download.port in Trowel's config.yml.");
@@ -206,10 +211,7 @@ final class LibraryCommands {
                 Chat.hint(player, "The link works once, " + SchematicDownloads.LIFETIME_MINUTES + " min.");
             }
             case "import" -> {
-                if (!admin) {
-                    throw new IllegalArgumentException("Importing from the server's files needs trowel.library.admin: "
-                            + "//schem upload sends a file from your computer.");
-                }
+                denyImport(player);
                 String file = Commands.need(plain, 1, "//schem import <file> <name> [-p]");
                 java.io.File folder = new java.io.File(trowel.plugin().getDataFolder(), "import");
                 java.io.File source = new java.io.File(folder, file);
@@ -246,7 +248,7 @@ final class LibraryCommands {
             throw new IllegalArgumentException("Name: lowercase letters, digits, _ and -, 32 at most.");
         }
         SchematicLibrary.Entry taken = trowel.library().find(name);
-        if (taken != null && !taken.author().equals(player.getUniqueId()) && !player.hasPermission("trowel.library.admin")) {
+        if (taken != null && !taken.author().equals(player.getUniqueId()) && !player.hasPermission(ADMIN)) {
             throw new IllegalArgumentException("'" + name + "' is already taken by " + taken.authorName() + ".");
         }
         return name;
@@ -259,8 +261,30 @@ final class LibraryCommands {
         return names == null ? List.of() : List.of(names);
     }
 
+    /**
+     * Files from outside (upload, import) may hold command blocks, spawners, primed TNT, signs that
+     * run commands...: only admins bring them in, so their content is not filtered.
+     */
+    static void denyImport(Player player) {
+        if (!player.hasPermission(ADMIN)) {
+            throw new IllegalArgumentException("Importing schematics is for admins (" + ADMIN + "): a file can hold "
+                    + "command blocks, spawners or other unsafe data. Ask an admin to import it; //schem save, load "
+                    + "and download stay open.");
+        }
+    }
+
     /** A file brought from elsewhere goes into the library, and into the player's clipboard. */
     private void imported(Player player, boolean admin, String name, boolean shared, byte[] bytes) {
+        // An upload arrives up to 10 minutes after its link: the player may have left or lost the permission.
+        if (!player.isOnline()) {
+            return;
+        }
+        try {
+            denyImport(player);
+        } catch (IllegalArgumentException e) {
+            Chat.error(player, "Import: " + e.getMessage());
+            return;
+        }
         Chat.info(player, "Importing ", name + "...");
         SchematicLibrary library = trowel.library();
         library.read(bytes, trowel.settings().maxBlocks(player), (clipboard, note) -> {
