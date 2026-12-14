@@ -59,6 +59,11 @@ public final class Batch {
         return world;
     }
 
+    /** The blocks as they were before the operation, by packed position. Do not change it. */
+    public it.unimi.dsi.fastutil.longs.Long2ObjectMap<BlockData> before() {
+        return before;
+    }
+
     /** A brush stroke: {@code brush:<slot>:<type>}. */
     public String stroke() {
         return stroke;

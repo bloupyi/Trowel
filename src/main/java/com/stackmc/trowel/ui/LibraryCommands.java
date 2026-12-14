@@ -39,6 +39,9 @@ final class LibraryCommands {
     private final Commands c;
     /** Players whose download is being made: one at a time, each holds a whole schematic in memory. */
     private final java.util.Set<java.util.UUID> exporting = new java.util.HashSet<>();
+    /** Blocks a player sees as they were before an operation (//peek), shown only to them. */
+    private final Map<java.util.UUID, it.unimi.dsi.fastutil.longs.LongSet> peeking = new java.util.HashMap<>();
+    private static final int PEEK_MAX = 250_000;
 
     LibraryCommands(Trowel trowel, Commands commands) {
         this.trowel = trowel;
@@ -80,6 +83,9 @@ final class LibraryCommands {
                         : List.of());
         c.add("history|hist", HISTORY, "//history [page]",
                 "The latest operations: click to undo up to one, or only that one.", this::history, c.args("n:1|2"));
+        c.add("peek", HISTORY, "//peek [n]",
+                "Shows you alone the blocks as they were before the last operation (or the n-th); //peek again: back to now.",
+                this::peek, c.args("n:1|2"));
     }
 
     // -------------------------------------------------------------- schematics
@@ -445,6 +451,48 @@ final class LibraryCommands {
     }
 
     // ----------------------------------------------------------------- history
+
+    private void peek(Player player, String[] args) {
+        it.unimi.dsi.fastutil.longs.LongSet shown = peeking.remove(player.getUniqueId());
+        if (shown != null) {
+            Map<io.papermc.paper.math.Position, org.bukkit.block.data.BlockData> now = new java.util.HashMap<>();
+            org.bukkit.World world = player.getWorld();
+            shown.forEach((long key) -> {
+                int x = com.stackmc.trowel.api.Keys.x(key);
+                int y = com.stackmc.trowel.api.Keys.y(key);
+                int z = com.stackmc.trowel.api.Keys.z(key);
+                now.put(io.papermc.paper.math.Position.block(x, y, z), world.getBlockData(x, y, z));
+            });
+            player.sendMultiBlockChange(now);
+            Chat.info(player, "Back to now.");
+            if (args.length == 0) {
+                return;
+            }
+        }
+        List<Batch> list = trowel.engine().history(player);
+        int n = args.length > 0 ? Commands.integer(args[0], 1, Math.max(1, list.size()), "Operation") : 1;
+        if (list.size() < n) {
+            Chat.error(player, "The history is empty.");
+            return;
+        }
+        Batch batch = list.get(n - 1);
+        if (!batch.world().equals(player.getWorld().getUID())) {
+            Chat.error(player, "That operation was made in another world.");
+            return;
+        }
+        if (batch.before().size() > PEEK_MAX) {
+            Chat.error(player, "Too many blocks to show: " + Progress.blocks(batch.before().size()) + ".");
+            return;
+        }
+        Map<io.papermc.paper.math.Position, org.bukkit.block.data.BlockData> before = new java.util.HashMap<>();
+        batch.before().long2ObjectEntrySet().forEach(e -> before.put(io.papermc.paper.math.Position.block(
+                com.stackmc.trowel.api.Keys.x(e.getLongKey()), com.stackmc.trowel.api.Keys.y(e.getLongKey()),
+                com.stackmc.trowel.api.Keys.z(e.getLongKey())), e.getValue()));
+        player.sendMultiBlockChange(before);
+        peeking.put(player.getUniqueId(), new it.unimi.dsi.fastutil.longs.LongOpenHashSet(batch.before().keySet()));
+        Chat.info(player, "You see the blocks before \"" + batch.label() + "\" (only you, nothing changed). "
+                + "//peek again to come back to now.");
+    }
 
     private void history(Player player, String[] args) {
         List<Batch> list = trowel.engine().history(player);

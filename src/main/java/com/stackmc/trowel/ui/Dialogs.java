@@ -636,9 +636,9 @@ public final class Dialogs implements Listener {
                         (in, who) -> openCategory(who, "terrain.relief"))
                 .act("Noise volumes", "Fill, carve or texture by a noise",
                         (in, who) -> openCategory(who, "terrain.noise"))
-                .act("Touch up the relief", "Smooth, roughen, erode, naturalize",
+                .act("Touch up the relief", "Smooth, roughen, erode, rivers, naturalize",
                         (in, who) -> openCategory(who, "terrain.shape"))
-                .act("Vegetation and snow", "Scatter grass and flowers, snow, thaw, grass",
+                .act("Vegetation and snow", "Scatter grass and flowers, by moisture, snow and drifts, thaw, grass",
                         (in, who) -> openCategory(who, "terrain.flora"));
         screen.show();
     }
@@ -696,12 +696,16 @@ public final class Dialogs implements Listener {
                 .number("scale", "Size of the bumps (blocks)", 1, 64, 6)
                 .number("amplitude", "Amplitude (blocks)", 1, 16, 2)
                 .number("drops", "Erosion drops per column", 1, 20, 3)
-                .text("deposit", "Erosion deposit (empty: same terrain)", "");
+                .text("deposit", "Erosion deposit (empty: same terrain)", "")
+                .number("thermal", "Thermal erosion passes", 1, 200, 30);
         screen.run("Smooth", "//smooth", in -> "smooth " + in.number("passes", 2) + (in.mask("").isEmpty() ? "" : " " + in.mask("")))
                 .run("Roughen", "//roughen", in -> "roughen " + in.text("kind", "fractal") + " "
                         + in.number("scale", 6) + " " + in.number("amplitude", 2))
                 .run("Erode", "//erode", in -> "erode " + in.number("drops", 3)
                         + (in.word("deposit", "").isEmpty() ? "" : " " + in.word("deposit", "")))
+                .run("Thermal erosion", "//erode thermal: steep slopes collapse into scree", in -> "erode thermal "
+                        + in.number("thermal", 30) + (in.word("deposit", "").isEmpty() ? "" : " " + in.word("deposit", "")))
+                .run("Rivers and lakes", "//rivers", in -> "rivers")
                 .run("Naturalize", "//naturalize", in -> "naturalize");
         screen.show();
     }
@@ -714,10 +718,15 @@ public final class Dialogs implements Listener {
         screen.pattern("#palette:flowers")
                 .number("density", "Density (%)", 1, 100, 20)
                 .text("on", "Only on (mask)", "grass_block")
-                .number("radius", "Radius around me (0: the selection)", 0, 48, 0);
+                .number("radius", "Radius around me (0: the selection)", 0, 48, 0)
+                .text("eco", "Plants from dry to wet", "dead_bush,short_grass,fern")
+                .text("wind", "Wind blows to", "east");
         screen.run("Scatter", "//scatter", in -> "scatter " + in.pattern() + " " + in.number("density", 20)
                         + (in.maskOf("on", "").isEmpty() ? "" : " " + in.maskOf("on", "")))
+                .run("Scatter by moisture", "//ecoscatter", in -> "ecoscatter " + in.word("eco", "dead_bush,short_grass,fern")
+                        + " " + in.number("density", 20))
                 .run("Snow", "//snow", in -> "snow" + radius(in))
+                .run("Snow drifts", "//snowdrift", in -> "snowdrift " + in.word("wind", "east"))
                 .run("Thaw", "//thaw", in -> "thaw" + radius(in))
                 .run("Grass", "//green", in -> "green" + radius(in));
         screen.show();

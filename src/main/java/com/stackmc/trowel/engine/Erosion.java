@@ -2,7 +2,9 @@ package com.stackmc.trowel.engine;
 
 import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.pattern.Pattern;
+import org.bukkit.Material;
 
+import java.util.Set;
 import java.util.SplittableRandom;
 
 /**
@@ -219,6 +221,100 @@ public final class Erosion {
             }
         }
         return total;
+    }
+
+    /** Loose ground: it slides down past one block of drop per block. Anything else holds up to two. */
+    private static final Set<Material> LOOSE = Set.of(Material.SAND, Material.RED_SAND, Material.GRAVEL, Material.DIRT,
+            Material.COARSE_DIRT, Material.GRASS_BLOCK, Material.PODZOL, Material.MYCELIUM, Material.ROOTED_DIRT,
+            Material.MUD, Material.SNOW_BLOCK, Material.POWDER_SNOW, Material.SOUL_SAND, Material.SOUL_SOIL,
+            Material.CLAY, Material.SUSPICIOUS_SAND, Material.SUSPICIOUS_GRAVEL);
+    private static final int[][] AROUND = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+
+    /**
+     * Thermal erosion: slopes steeper than their ground can hold collapse until they rest, and the
+     * fallen material piles up at their foot as scree.
+     *
+     * @param deposit what fills where material piles up, or {@code null} to reuse the terrain
+     */
+    public static Engine.Compute thermal(Box box, int passes, Pattern deposit) {
+        return context -> {
+            BlockView view = context.terrain();
+            int w = box.width();
+            int d = box.depth();
+            int[] original = Hydrology.heights(view, box);
+            double[] heights = new double[w * d];
+            double[] talus = new double[w * d];
+            boolean[] active = new boolean[w * d];
+            for (int c = 0; c < w * d; c++) {
+                active[c] = original[c] != Terrain.NONE;
+                heights[c] = active[c] ? original[c] : box.minY();
+                talus[c] = active[c] && LOOSE.contains(view.type(box.minX() + c % w, original[c], box.minZ() + c / w)) ? 1 : 2;
+            }
+            context.progress().phase("simulating", passes);
+            for (int pass = 0; pass < passes; pass++) {
+                context.progress().tick(1);
+                slide(heights, talus, active, w, d);
+            }
+            ChangeSet changes = context.changes();
+            for (int c = 0; c < w * d; c++) {
+                int h = original[c];
+                if (h == Terrain.NONE) {
+                    continue;
+                }
+                int target = Math.max(box.minY(), Math.min(box.maxY(), (int) Math.round(heights[c])));
+                Terrain.reshape(changes, view, box.minX() + c % w, box.minZ() + c / w, h, target,
+                        target > h ? deposit : null, context.air());
+            }
+            return changes;
+        };
+    }
+
+    /**
+     * One pass of thermal erosion: each column gives half of what it holds above the steepest
+     * slope it may keep, to its lower neighbours in proportion to how much each is past that slope.
+     *
+     * @param talus drop each column holds per block of distance
+     */
+    public static void slide(double[] heights, double[] talus, boolean[] active, int w, int d) {
+        double[] delta = new double[w * d];
+        double[] excess = new double[AROUND.length];
+        for (int j = 0; j < d; j++) {
+            for (int i = 0; i < w; i++) {
+                int c = i + j * w;
+                if (!active[c]) {
+                    continue;
+                }
+                double total = 0;
+                double most = 0;
+                for (int k = 0; k < AROUND.length; k++) {
+                    excess[k] = 0;
+                    int a = i + AROUND[k][0];
+                    int b = j + AROUND[k][1];
+                    if (a < 0 || b < 0 || a >= w || b >= d || !active[a + b * w]) {
+                        continue;
+                    }
+                    double over = heights[c] - heights[a + b * w] - talus[c] * (k < 4 ? 1 : Math.sqrt(2));
+                    if (over > 0) {
+                        excess[k] = over;
+                        total += over;
+                        most = Math.max(most, over);
+                    }
+                }
+                if (total <= 0) {
+                    continue;
+                }
+                double moved = most / 2;
+                delta[c] -= moved;
+                for (int k = 0; k < AROUND.length; k++) {
+                    if (excess[k] > 0) {
+                        delta[i + AROUND[k][0] + (j + AROUND[k][1]) * w] += moved * excess[k] / total;
+                    }
+                }
+            }
+        }
+        for (int c = 0; c < w * d; c++) {
+            heights[c] += delta[c];
+        }
     }
 
     private static double[][] brush() {
