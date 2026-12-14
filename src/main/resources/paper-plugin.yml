@@ -37,7 +37,7 @@ permissions:
     description: "Every // command, /trowel, the wand, brushes and the G-key windows"
     default: op
   trowel.library.admin:
-    description: "Overwrite or delete anyone's schematics, //schem import from the server's files"
+    description: "Overwrite or delete anyone's schematics; the only ones who bring files in: //schem upload, //schem import and Axiom's import (axiom.can_import_blocks)"
     default: op
   trowel.bypass.limit:
     description: "Raise both limits to limits.hard-max-blocks and limits.hard-max-chunks (trowel.limit.<n> and trowel.limit.chunks.<n> set them per group)"

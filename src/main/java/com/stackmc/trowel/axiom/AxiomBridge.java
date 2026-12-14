@@ -67,6 +67,9 @@ public final class AxiomBridge implements Listener {
     public static final String PERMISSION = "trowel.axiom";
     /** AxiomPaper's own bypass of protection plugins: Trowel's checks step aside too. */
     public static final String BYPASS = "axiomadmin.bypass_region_checks";
+    /** Axiom's file menu and blueprint import: like //schem upload, only for trowel.library.admin. */
+    public static final String IMPORT = "axiom.can_import_blocks";
+    public static final String IMPORT_ADMIN = "trowel.library.admin";
     private static final String BASE = "com.moulberry.axiom.";
     private static final int REFRESH_TICKS = 10;
 
@@ -292,7 +295,11 @@ public final class AxiomBridge implements Listener {
                     attachment.setPermission(node, true);
                 }
                 grants.put(id, attachment);
+                // Set after the granted nodes: it wins over axiom.default, which includes it.
+                attachment.setPermission(IMPORT, player.hasPermission(IMPORT_ADMIN));
                 changed(player, true);
+            } else if (allowed && attachment.getPermissions().get(IMPORT) != player.hasPermission(IMPORT_ADMIN)) {
+                attachment.setPermission(IMPORT, player.hasPermission(IMPORT_ADMIN));
             } else if (!allowed && attachment != null) {
                 detach(attachment);
                 grants.remove(id);

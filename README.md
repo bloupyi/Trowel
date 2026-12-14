@@ -60,7 +60,7 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | Permission | Default | Meaning |
 |------------|---------|---------|
 | `trowel.use` | op | Every `//` command, `/trowel`, the wand and brushes |
-| `trowel.library.admin` | op | Overwrite or delete anyone's schematics; `//schem import` from the server's files |
+| `trowel.library.admin` | op | Overwrite or delete anyone's schematics; bring files in: `//schem upload`, `//schem import` and Axiom's import (see [the schematic library](#the-schematic-library)) |
 | `trowel.limit.<n>` | - | Blocks an operation may change, e.g. `trowel.limit.200000`, instead of `limits.max-blocks` (highest granted wins, can also lower it) |
 | `trowel.limit.chunks.<n>` | - | Chunks an operation may read, instead of `limits.max-chunks` |
 | `trowel.bypass.limit` | op | Both limits at the hard caps |
@@ -630,10 +630,20 @@ top view, shown on hover.
 | `//schem list [search\|page]` | The library, click to load. Aliases `//schematic`, `//lib` |
 | `//schem info <name>`, `//schem delete <name>` | Thumbnail and details; delete (author only) |
 | `//schem download <name> [schem\|litematic\|raw]` | A link to download it, valid 10 minutes: `schem` (default) a WorldEdit `.schem` (Sponge v3, also read by FAWE and Axiom), `litematic` a `.litematic` for Litematica, `raw` Trowel's own `.tsch`. Block contents and entities are in all three, markers only in `raw` |
-| `//schem upload <name> [-p]` | A link to a page that sends a `.schem` (WorldEdit, versions 1 to 3) or a `.tsch` from your computer into the library under that name; works once, 10 minutes, 32 MB at most. Blocks unknown to this version become air |
-| `//schem import <file> <name> [-p]` | Same from a `.schem` or `.tsch` file put in `plugins/Trowel/import/` on the server (`trowel.library.admin`) |
+| `//schem upload <name> [-p]` | Admins (`trowel.library.admin`): a link to a page that sends a `.schem` (WorldEdit, versions 1 to 3) or a `.tsch` from your computer into the library under that name; works once, 10 minutes, 32 MB at most. Blocks unknown to this version become air |
+| `//schem import <file> <name> [-p]` | Admins: same from a `.schem` or `.tsch` file put in `plugins/Trowel/import/` on the server |
 
 Downloads and uploads need `download.port` (see [Configuration](#configuration-pluginstrowelconfigyml)).
+
+**Importing is for admins only.** A `.schem` or `.tsch` made elsewhere can hold anything a world
+can: command blocks with their command, spawners of any mob, primed TNT, signs that run a command
+on click, items with any enchantment, thousands of entities. Trowel does not filter that content,
+so only `trowel.library.admin` (op by default) brings files in, and an upload is checked again when
+the file arrives. Everyone with `trowel.use` keeps `save`, `load`, `list`, `info`, `download` and
+`delete` (their own). With the Axiom mod, `axiom.can_import_blocks` (part of `axiom.default`) is
+likewise only given to `trowel.library.admin`, so the mod's file menu and blueprint import stay off
+for other players; this one is enforced by the mod, and what Axiom places is still cleaned by its
+own NBT filter on the server.
 
 The **Library** window (G key) shows schematics with their thumbnail as a tooltip.
 
@@ -717,6 +727,7 @@ hooks into the plugin instead. Either way the Axiom mod works only where Trowel 
 
 - the Axiom permission (`axiom.permission`) is only granted to players with `trowel.axiom`
   (everyone by default) while they may build, and removed as soon as they leave;
+- except `axiom.can_import_blocks` (importing files), kept for `trowel.library.admin`;
 - other Axiom permissions (`axiom.entity.*`, `axiom.blueprint.*`, ... from your permission
   plugin) still apply, inside the same area; `axiomadmin.bypass_region_checks` lifts
   Trowel's area checks as it lifts AxiomPaper's own;
@@ -765,7 +776,7 @@ Brushes      //brushes  //brush <type>
 History      //undo [n|only n|sel|brush]  //redo  //history  //cancel
 Decor        //vines  //moss  //fill  //up  //debugstick
 Moving       //noclip  //physics  //flyspeed <1-10|reset>  //walkspeed <1-10|reset>
-Library      //schem save|load|list|download|upload  //pattern save  //mask save  (@name)  //formula save ($name)  //palette edit
+Library      //schem save|load|list|download|upload (admin)  //pattern save  //mask save  (@name)  //formula save ($name)  //palette edit
 Admin        /trowel limits  /trowel reload
 Help         //help  //spline help  //texture help  //palette list  G key
 ```
