@@ -260,7 +260,7 @@ public final class Hud {
         }
         for (double[][] ring : rings) {
             for (double[] p : ring) {
-                player.spawnParticle(Particle.DUST, p[0], p[1], p[2], 1, 0, 0, 0, 0, FRAME);
+                player.spawnParticle(Particle.DUST, p[0], p[1], p[2], 1, 0, 0, 0, 0, FRAME, true);
             }
         }
         if (rings.size() < 2) {
@@ -275,7 +275,7 @@ public final class Hud {
             int step = Math.max(1, dense.size() / 60);
             for (int i = 0; i < dense.size(); i += step) {
                 double[] p = dense.get(i);
-                player.spawnParticle(Particle.DUST, p[0], p[1], p[2], 1, 0, 0, 0, 0, LOFT);
+                player.spawnParticle(Particle.DUST, p[0], p[1], p[2], 1, 0, 0, 0, 0, LOFT, true);
             }
         }
     }
@@ -302,7 +302,7 @@ public final class Hud {
         int step = Math.max(1, curve.size() / 200);
         for (int i = 0; i < curve.size(); i += step) {
             double[] p = curve.point(i);
-            player.spawnParticle(Particle.DUST, p[0], p[1], p[2], 1, 0, 0, 0, 0, CURVE);
+            player.spawnParticle(Particle.DUST, p[0], p[1], p[2], 1, 0, 0, 0, 0, CURVE, true);
         }
     }
 
@@ -349,12 +349,12 @@ public final class Hud {
             double c = Math.cos(t);
             double s = Math.sin(t);
             if (sphere) {
-                player.spawnParticle(Particle.DUST, cx + ax * c, cy, cz + az * s, 1, 0, 0, 0, 0, SELECTION);
-                player.spawnParticle(Particle.DUST, cx + ax * c, cy + ay * s, cz, 1, 0, 0, 0, 0, SELECTION);
-                player.spawnParticle(Particle.DUST, cx, cy + ay * s, cz + az * c, 1, 0, 0, 0, 0, SELECTION);
+                player.spawnParticle(Particle.DUST, cx + ax * c, cy, cz + az * s, 1, 0, 0, 0, 0, SELECTION, true);
+                player.spawnParticle(Particle.DUST, cx + ax * c, cy + ay * s, cz, 1, 0, 0, 0, 0, SELECTION, true);
+                player.spawnParticle(Particle.DUST, cx, cy + ay * s, cz + az * c, 1, 0, 0, 0, 0, SELECTION, true);
             } else {
-                player.spawnParticle(Particle.DUST, cx + ax * c, box.minY(), cz + az * s, 1, 0, 0, 0, 0, SELECTION);
-                player.spawnParticle(Particle.DUST, cx + ax * c, box.maxY() + 1, cz + az * s, 1, 0, 0, 0, 0, SELECTION);
+                player.spawnParticle(Particle.DUST, cx + ax * c, box.minY(), cz + az * s, 1, 0, 0, 0, 0, SELECTION, true);
+                player.spawnParticle(Particle.DUST, cx + ax * c, box.maxY() + 1, cz + az * s, 1, 0, 0, 0, 0, SELECTION, true);
             }
         }
         if (!sphere) {
@@ -461,7 +461,7 @@ public final class Hud {
             int top = Terrain.surface(view, (int) Math.floor(px), (int) Math.floor(pz),
                     target.getY() + s.size() + 4, target.getY() - s.size() - 4);
             double py = top == Terrain.NONE ? target.getY() + 1.05 : top + 1.05;
-            player.spawnParticle(Particle.DUST, px, py, pz, 1, 0, 0, 0, 0, color);
+            player.spawnParticle(Particle.DUST, px, py, pz, 1, 0, 0, 0, 0, color, true);
         }
     }
 
@@ -529,7 +529,7 @@ public final class Hud {
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
             player.spawnParticle(Particle.DUST, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, z1 + (z2 - z1) * t,
-                    1, 0, 0, 0, 0, color);
+                    1, 0, 0, 0, 0, color, true);
         }
     }
 
@@ -558,7 +558,7 @@ public final class Hud {
                     z += v;
                 }
             }
-            player.spawnParticle(Particle.DUST, x, y, z, 1, 0, 0, 0, 0, color);
+            player.spawnParticle(Particle.DUST, x, y, z, 1, 0, 0, 0, 0, color, true);
         }
     }
 
