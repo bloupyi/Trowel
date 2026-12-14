@@ -500,11 +500,16 @@ With a palette, the value (0 to 1) picks the block:
 | `//noise <pattern\|palette> <noise> <scale> [threshold %] [-a]` | Rocks, islands, clouds where the noise exceeds the threshold |
 | `//carve <noise> <scale> [threshold %]` | Carves: caves, holes |
 | `//roughen <noise> [scale] [amplitude]` | Makes a relief less smooth |
+| `//erode [drops per column] [deposit]` | Hydraulic erosion: water drops run down the relief, dig gullies and ravines and leave their sediment at the foot of the slopes (with the `deposit` pattern, like `gravel` or `sand`, or the same terrain). 3 drops per column by default, up to 20; works on the height of each column, so overhangs are not eroded |
+| `//erode thermal [passes] [deposit]` | Thermal erosion: slopes steeper than their ground can hold collapse, and the fallen material piles up at their foot as scree (`deposit`: e.g. `gravel`). Loose ground (sand, gravel, dirt, grass, snow...) holds one block of drop per block, anything else two. 30 passes by default |
+| `//rivers [min area]` | Where the water goes: hollows of at least 9 columns fill into lakes up to their rim, and a river is dug wherever at least `min area` columns drain (1 block wide, 3 past 4 times that, 5 past 16 times). Default: a fortieth of the selection, at least 20. Alias `//lakes` |
+| `//ecoscatter <palette dry to wet> [density %]` | Scatters plants by how wet the ground is: water draining there, water within 3 blocks, slopes facing the sun and summits drier. The palette goes from dry to wet: `//ecoscatter dead_bush,short_grass,fern 30`. Nothing on cliffs. Alias `//eco` |
 | `//scatter <pattern> [density %] [mask]` | Scatters grass and flowers |
 | `//flowfield <palette> [lines\|%] [iterations] [velocity] [palette scalar] [noise]` | Flow field, like ezEdits: lines start at random on the relief, follow the direction a noise gives and repaint the surface. Where lines cross, the palette goes one block further per pass (the scalar speeds that up). Defaults: `10%` of the columns, 32 steps, velocity 1, scalar 1, `perlin` at scale 50. Also `//flow` |
 | `//flowfield ... -i <inertia> -g <x,y,z> -m <mask>` | Inertia (0 to below 1: lines bend less), a pull added at each step, where lines may start |
 | `//flowfield ... -c -f -t` | Follows the curl of the noise (swirls), fills the untouched surface with the first block, lines through the volume in 3D |
 | `//snow`, `//thaw`, `//green` `[radius]` | Snow, thaw, grass |
+| `//snowdrift <wind direction> [strength]` | Snow blown by the wind (towards `east`, `northwest`...): deep drifts behind walls and on the lee side of ridges (up to a snow block and 8 layers), one layer on open ground, bare crests facing the wind. Strength 1 to 4. Alias `//drift` |
 
 ---
 
@@ -752,7 +757,7 @@ Fill         //set  //replace  //walls  //overlay  //hollow  //setbiome
 Shapes       //sphere  //cyl  //cone  //pyramid  //line  //rope  //arch
 Splines      //point  //spline [shape] <pattern> [radii] [-t -r -s -e -n -q -p -h -c]
 Expressions  //generate <pattern> <expression>  //deform <expression>  //functions
-Terrain      //terrain  //heightmap  //noise  //carve  //roughen  //scatter  //flowfield
+Terrain      //terrain  //heightmap  //noise  //carve  //roughen  //erode  //rivers  //ecoscatter  //snowdrift  //scatter  //flowfield
 Sculpt       //smooth3d  //inflate  //surface  //voronoialize  //hexagonalize  //twist
 Textures     //texture <type> <mask> <palette>
 Arceon       //roof  //road  //river  //revolve  //resize  //shadow  //text  //loft

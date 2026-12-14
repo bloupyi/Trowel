@@ -11,7 +11,9 @@ import com.stackmc.trowel.brush.BrushType;
 import com.stackmc.trowel.engine.Clipboard;
 import com.stackmc.trowel.engine.Engine;
 import com.stackmc.trowel.engine.EntityCopy;
+import com.stackmc.trowel.engine.Erosion;
 import com.stackmc.trowel.engine.Generators;
+import com.stackmc.trowel.engine.Hydrology;
 import com.stackmc.trowel.geom.Noise;
 import com.stackmc.trowel.geom.ConvexHull;
 import com.stackmc.trowel.geom.Polygon;
@@ -452,6 +454,21 @@ public final class Commands {
                 this::terrain, args("relief", "n:16|32|64|128", "n:50|75|100", "layers"));
         add("roughen", NOISE, "//roughen <noise> [scale] [amplitude]", "Makes the relief of the selection less smooth.",
                 this::roughen, args("noisespec", "n:4|6|10", "n:1|2|4"));
+        add("erode", NOISE, "//erode [drops per column] [deposit] | thermal [passes] [deposit]",
+                "Hydraulic erosion: water drops dig ravines down the slopes and leave their sediment below. "
+                        + "thermal: slopes too steep for their ground collapse into scree.",
+                this::erode, (p, a) -> a.length == 1 ? filter(List.of("thermal", "1", "3", "6"), a[0])
+                        : a.length == 2 && a[0].equalsIgnoreCase("thermal") ? filter(List.of("10", "30", "60"), a[1])
+                        : List.of());
+        add("rivers|lakes", NOISE, "//rivers [min area]",
+                "Fills hollows with lakes and digs rivers where enough of the relief drains (min area in columns).",
+                this::rivers, args("n:20|50|200"));
+        add("ecoscatter|eco", NOISE, "//ecoscatter <palette dry to wet> [density %]",
+                "Scatters plants by how wet the ground is: water draining there, water nearby, shade, height.",
+                this::ecoScatter, args("pattern", "n:10|20|40"));
+        add("snowdrift|drift", NOISE, "//snowdrift <wind direction> [strength]",
+                "Snow blown by the wind: drifts behind walls and on the lee side, bare crests facing the wind.",
+                this::snowDrift, args("dir", "n:1|2"));
         add("scatter|flora", NOISE, "//scatter <pattern> [density %] [mask]",
                 "Scatters on the surface of the selection: grass, flowers, pebbles.",
                 this::scatter, args("pattern", "n:5|10|20|40", "mask"));
@@ -946,6 +963,43 @@ public final class Commands {
         com.stackmc.trowel.geom.NoiseSpec spec = com.stackmc.trowel.geom.NoiseSpec.parse(need(args, 0, usage), 1 / scale);
         int amplitude = args.length > 2 ? integer(args[2], 1, 32, "Amplitude") : 2;
         run(player, "Roughen", box, Generators.roughen(box, spec, amplitude));
+    }
+
+    private void erode(Player player, String[] args) {
+        Box box = region(player);
+        if (args.length > 0 && args[0].equalsIgnoreCase("thermal")) {
+            int passes = args.length > 1 ? integer(args[1], 1, 200, "Passes") : 30;
+            Pattern deposit = args.length > 2 ? pattern(player, args[2]) : null;
+            run(player, "Thermal erosion", box, Erosion.thermal(box, passes, deposit));
+            return;
+        }
+        int drops = args.length > 0 ? integer(args[0], 1, 20, "Drops per column") : 3;
+        Pattern deposit = args.length > 1 ? pattern(player, args[1]) : null;
+        run(player, "Erode", box, Erosion.erode(box, drops, deposit));
+    }
+
+    private void rivers(Player player, String[] args) {
+        Box box = region(player);
+        int minArea = args.length > 0 ? integer(args[0], 2, 1_000_000, "Min area")
+                : Math.max(20, box.width() * box.depth() / 40);
+        run(player, "Rivers", box, Hydrology.rivers(box, minArea));
+    }
+
+    private void ecoScatter(Player player, String[] args) {
+        Box box = region(player);
+        com.stackmc.trowel.pattern.Palette palette = palette(player, need(args, 0, "//ecoscatter <palette dry to wet> [density %]"));
+        int density = args.length > 1 ? integer(args[1], 1, 100, "Density") : 20;
+        run(player, "Eco scatter", box.expand(0, 1, 0), Hydrology.ecoScatter(box, palette, density));
+    }
+
+    private void snowDrift(Player player, String[] args) {
+        Box box = region(player);
+        int[] d = direction(player, need(args, 0, "//snowdrift <wind direction> [strength]"));
+        if (d[0] == 0 && d[2] == 0) {
+            throw new IllegalArgumentException("The wind blows sideways: north, east, southwest...");
+        }
+        double strength = args.length > 1 ? integer(args[1], 1, 4, "Strength") : 1;
+        run(player, "Snow drift", box.expand(0, 2, 0), Generators.snowDrift(box, Integer.signum(d[0]), Integer.signum(d[2]), strength));
     }
 
     private void scatter(Player player, String[] args) {

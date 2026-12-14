@@ -202,6 +202,82 @@ public final class Generators {
         };
     }
 
+    /**
+     * Snow blown by the wind: thick drifts behind walls and on the lee side of ridges, a thin
+     * crust or bare ground where the wind hits.
+     *
+     * @param dx       where the wind blows to, on x (-1, 0 or 1)
+     * @param dz       where the wind blows to, on z
+     * @param strength how much snow piles up in shelter, 1 by default
+     */
+    public static Engine.Compute snowDrift(Box box, int dx, int dz, double strength) {
+        return context -> {
+            ChangeSet changes = context.changes();
+            BlockView view = context.terrain();
+            int w = box.width();
+            int d = box.depth();
+            int[] h = Hydrology.heights(view, box);
+            context.progress().phase("computing", w);
+            for (int i = 0; i < w; i++) {
+                context.progress().tick(1);
+                for (int j = 0; j < d; j++) {
+                    int top = h[i + j * w];
+                    int x = box.minX() + i;
+                    int z = box.minZ() + j;
+                    if (top == Terrain.NONE || !context.view().air(x, top + 1, z)) {
+                        continue;
+                    }
+                    Material ground = view.type(x, top, z);
+                    if (ground == Material.ICE || ground == Material.PACKED_ICE || ground == Material.BARRIER
+                            || ground == Material.WATER) {
+                        continue;
+                    }
+                    int layers = driftLayers(h, w, d, i, j, -dx, -dz, strength);
+                    if (layers <= 0) {
+                        continue;
+                    }
+                    if (layers > 8) {
+                        changes.set(x, top + 1, z, Material.SNOW_BLOCK.createBlockData());
+                        layers -= 8;
+                        top++;
+                    }
+                    org.bukkit.block.data.type.Snow snow = (org.bukkit.block.data.type.Snow) Material.SNOW.createBlockData();
+                    snow.setLayers(Math.min(8, layers));
+                    changes.set(x, top + 1, z, snow);
+                }
+            }
+            return changes;
+        };
+    }
+
+    /**
+     * Snow layers on a column (0 to 16): one by default, more the more the ground upwind rises
+     * above it within 8 blocks, none on a crest facing the wind.
+     *
+     * @param ux upwind direction on x
+     * @param uz upwind direction on z
+     */
+    public static int driftLayers(int[] h, int w, int d, int i, int j, int ux, int uz, double strength) {
+        int here = h[i + j * w];
+        double shelter = 0;
+        int first = Terrain.NONE;
+        for (int k = 1; k <= 8; k++) {
+            int a = i + ux * k;
+            int b = j + uz * k;
+            if (a < 0 || b < 0 || a >= w || b >= d || h[a + b * w] == Terrain.NONE) {
+                break;
+            }
+            if (k == 1) {
+                first = h[a + b * w];
+            }
+            shelter = Math.max(shelter, (h[a + b * w] - here) / (double) k);
+        }
+        if (first != Terrain.NONE && first < here) {
+            return 0;
+        }
+        return (int) Math.max(0, Math.min(16, Math.round(1 + strength * Math.min(2, shelter) * 4)));
+    }
+
     /** Melts: snow disappears, ice turns back into water. */
     public static Engine.Compute thaw(Box box) {
         return context -> {
