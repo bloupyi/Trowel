@@ -11,6 +11,7 @@ import com.stackmc.trowel.brush.BrushType;
 import com.stackmc.trowel.engine.Clipboard;
 import com.stackmc.trowel.engine.Engine;
 import com.stackmc.trowel.engine.EntityCopy;
+import com.stackmc.trowel.engine.Erosion;
 import com.stackmc.trowel.engine.Generators;
 import com.stackmc.trowel.geom.Noise;
 import com.stackmc.trowel.geom.ConvexHull;
@@ -452,6 +453,9 @@ public final class Commands {
                 this::terrain, args("relief", "n:16|32|64|128", "n:50|75|100", "layers"));
         add("roughen", NOISE, "//roughen <noise> [scale] [amplitude]", "Makes the relief of the selection less smooth.",
                 this::roughen, args("noisespec", "n:4|6|10", "n:1|2|4"));
+        add("erode", NOISE, "//erode [drops per column] [deposit]",
+                "Hydraulic erosion: water drops dig ravines down the slopes and leave their sediment below.",
+                this::erode, args("n:1|3|6", "pattern"));
         add("scatter|flora", NOISE, "//scatter <pattern> [density %] [mask]",
                 "Scatters on the surface of the selection: grass, flowers, pebbles.",
                 this::scatter, args("pattern", "n:5|10|20|40", "mask"));
@@ -946,6 +950,13 @@ public final class Commands {
         com.stackmc.trowel.geom.NoiseSpec spec = com.stackmc.trowel.geom.NoiseSpec.parse(need(args, 0, usage), 1 / scale);
         int amplitude = args.length > 2 ? integer(args[2], 1, 32, "Amplitude") : 2;
         run(player, "Roughen", box, Generators.roughen(box, spec, amplitude));
+    }
+
+    private void erode(Player player, String[] args) {
+        Box box = region(player);
+        int drops = args.length > 0 ? integer(args[0], 1, 20, "Drops per column") : 3;
+        Pattern deposit = args.length > 1 ? pattern(player, args[1]) : null;
+        run(player, "Erode", box, Erosion.erode(box, drops, deposit));
     }
 
     private void scatter(Player player, String[] args) {

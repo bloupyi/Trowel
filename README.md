@@ -500,6 +500,7 @@ With a palette, the value (0 to 1) picks the block:
 | `//noise <pattern\|palette> <noise> <scale> [threshold %] [-a]` | Rocks, islands, clouds where the noise exceeds the threshold |
 | `//carve <noise> <scale> [threshold %]` | Carves: caves, holes |
 | `//roughen <noise> [scale] [amplitude]` | Makes a relief less smooth |
+| `//erode [drops per column] [deposit]` | Hydraulic erosion: water drops run down the relief, dig gullies and ravines and leave their sediment at the foot of the slopes (with the `deposit` pattern, like `gravel` or `sand`, or the same terrain). 3 drops per column by default, up to 20; works on the height of each column, so overhangs are not eroded |
 | `//scatter <pattern> [density %] [mask]` | Scatters grass and flowers |
 | `//flowfield <palette> [lines\|%] [iterations] [velocity] [palette scalar] [noise]` | Flow field, like ezEdits: lines start at random on the relief, follow the direction a noise gives and repaint the surface. Where lines cross, the palette goes one block further per pass (the scalar speeds that up). Defaults: `10%` of the columns, 32 steps, velocity 1, scalar 1, `perlin` at scale 50. Also `//flow` |
 | `//flowfield ... -i <inertia> -g <x,y,z> -m <mask>` | Inertia (0 to below 1: lines bend less), a pull added at each step, where lines may start |
@@ -752,7 +753,7 @@ Fill         //set  //replace  //walls  //overlay  //hollow  //setbiome
 Shapes       //sphere  //cyl  //cone  //pyramid  //line  //rope  //arch
 Splines      //point  //spline [shape] <pattern> [radii] [-t -r -s -e -n -q -p -h -c]
 Expressions  //generate <pattern> <expression>  //deform <expression>  //functions
-Terrain      //terrain  //heightmap  //noise  //carve  //roughen  //scatter  //flowfield
+Terrain      //terrain  //heightmap  //noise  //carve  //roughen  //erode  //scatter  //flowfield
 Sculpt       //smooth3d  //inflate  //surface  //voronoialize  //hexagonalize  //twist
 Textures     //texture <type> <mask> <palette>
 Arceon       //roof  //road  //river  //revolve  //resize  //shadow  //text  //loft

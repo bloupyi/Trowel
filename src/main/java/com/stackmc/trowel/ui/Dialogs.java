@@ -636,7 +636,7 @@ public final class Dialogs implements Listener {
                         (in, who) -> openCategory(who, "terrain.relief"))
                 .act("Noise volumes", "Fill, carve or texture by a noise",
                         (in, who) -> openCategory(who, "terrain.noise"))
-                .act("Touch up the relief", "Smooth, roughen, naturalize",
+                .act("Touch up the relief", "Smooth, roughen, erode, naturalize",
                         (in, who) -> openCategory(who, "terrain.shape"))
                 .act("Vegetation and snow", "Scatter grass and flowers, snow, thaw, grass",
                         (in, who) -> openCategory(who, "terrain.flora"));
@@ -694,10 +694,14 @@ public final class Dialogs implements Listener {
                 .text("mask", "Mask (smoothing)", "")
                 .choice("kind", "Roughness noise", noiseOptions(), "fractal")
                 .number("scale", "Size of the bumps (blocks)", 1, 64, 6)
-                .number("amplitude", "Amplitude (blocks)", 1, 16, 2);
+                .number("amplitude", "Amplitude (blocks)", 1, 16, 2)
+                .number("drops", "Erosion drops per column", 1, 20, 3)
+                .text("deposit", "Erosion deposit (empty: same terrain)", "");
         screen.run("Smooth", "//smooth", in -> "smooth " + in.number("passes", 2) + (in.mask("").isEmpty() ? "" : " " + in.mask("")))
                 .run("Roughen", "//roughen", in -> "roughen " + in.text("kind", "fractal") + " "
                         + in.number("scale", 6) + " " + in.number("amplitude", 2))
+                .run("Erode", "//erode", in -> "erode " + in.number("drops", 3)
+                        + (in.word("deposit", "").isEmpty() ? "" : " " + in.word("deposit", "")))
                 .run("Naturalize", "//naturalize", in -> "naturalize");
         screen.show();
     }
