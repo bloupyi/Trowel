@@ -679,7 +679,6 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
 | `//undo only <n>` | Undoes only the n-th; blocks touched since then stay as they are |
 | `//undo sel [n]` | Undoes the last n operations, but only inside the selection |
 | `//undo brush` | Undoes the last gesture of the brush in hand, even if others followed |
-| `//peek [n]` | Shows you alone the blocks as they were before the last operation (or the n-th of `//history`), without changing the world; `//peek` again comes back to now. Up to 250,000 blocks |
 | `//cancel` | Stops the running operation |
 | `//markers [protect\|edit]` | Protects (default) or not the markers |
 | `//noclip [on\|off]` | Walk and fly through blocks in creative: spectator while a block is in the way, creative again once out |
