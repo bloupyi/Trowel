@@ -127,6 +127,7 @@ public final class Commands {
     }
 
     private final LibraryCommands library;
+    private WorldCommands world;
     /** Set by {@link #region}: the polygon the operation the command submits must stay in. */
     private Mask clip;
 
@@ -207,6 +208,15 @@ public final class Commands {
     }
 
     // ---------------------------------------------------------------- relaying
+
+    /** The navigation compass: left click //jumpto, right click //thru. */
+    public void navigate(Player player, boolean through) {
+        if (through) {
+            world.thru(player);
+        } else {
+            world.jumpto(player);
+        }
+    }
 
     public boolean has(String action) {
         return resolve(action) != null;
@@ -407,7 +417,7 @@ public final class Commands {
             World world = p.getWorld();
             Region shape = trowel.session(p).region(world);
             trowel.engine().submit(p, Engine.Job.of("Move", world, box.union(moved),
-                    RegionOps.move(box, shape, o[0], o[1], o[2])).unprotected().then(count -> {
+                    RegionOps.move(box, shape, sourceMask(p), o[0], o[1], o[2])).unprotected().then(count -> {
                 trowel.session(p).translate(world, o[0], o[1], o[2]);
                 trowel.hud().showSelection(p);
             }));
@@ -420,7 +430,7 @@ public final class Commands {
             int[] d = direction(p, rest.length > 1 ? rest[1] : null);
             Box end = box.shift(d[0] * box.width() * count, d[1] * box.height() * count, d[2] * box.depth() * count);
             trowel.engine().submit(p, Engine.Job.of("Stack", p.getWorld(), box.union(end),
-                    RegionOps.stack(box, trowel.session(p).region(p.getWorld()), count, d[0], d[1], d[2],
+                    RegionOps.stack(box, trowel.session(p).region(p.getWorld()), sourceMask(p), count, d[0], d[1], d[2],
                             flags.contains("a"))).unprotected());
         }, args("n:3", "dir", "flag:-a"));
         add("typereplace|trep", REGION, "//typereplace <from> <to>", "oak to spruce: changes wood type keeping the shapes.",
@@ -647,6 +657,21 @@ public final class Commands {
             session.setGlobalMask(raw);
             Chat.info(p, "Global mask: ", raw);
         }, args("mask"));
+        add("gsmask|sourcemask|smask", SETTINGS, "//gsmask [mask]",
+                "Source mask: //copy, //cut, //move and //stack only take the blocks it selects; without an argument, it is removed.",
+                (p, a) -> {
+                    Session session = trowel.session(p);
+                    if (a.length == 0) {
+                        session.setSourceMask(null);
+                        Chat.info(p, "Source mask removed.");
+                        return;
+                    }
+                    String raw = join(a, 0);
+                    mask(p, raw);
+                    session.setSourceMask(raw);
+                    Chat.info(p, "Source mask: ", raw);
+                    Chat.hint(p, "//copy, //cut, //move and //stack only take what it selects. //gsmask alone removes it.");
+                }, args("mask"));
         add("markers", SETTINGS, "//markers [protect|edit]", "Protects markers from fills and brushes.",
                 (p, a) -> {
                     Session session = trowel.session(p);
@@ -726,6 +751,8 @@ public final class Commands {
         new AdvancedCommands(trowel, this).define();
         new SculptCommands(trowel, this).define();
         new ToolCommands(trowel, this).define();
+        world = new WorldCommands(trowel, this);
+        world.define();
         library.define();
     }
 
@@ -1142,8 +1169,9 @@ public final class Commands {
         }
         World world = player.getWorld();
         Block origin = feet(player);
+        Mask source = sourceMask(player);
         trowel.engine().read(player, world, box, cut ? "Cut" : "Copy",
-                context -> Clipboard.copy(context, box, shape, world.getUID(), origin.getX(), origin.getY(),
+                context -> Clipboard.copy(context, box, shape, source, world.getUID(), origin.getX(), origin.getY(),
                         origin.getZ()),
                 copied -> {
                     java.util.List<EntityCopy.Live> live = entities ? EntityCopy.capture(world, box, shape)
@@ -1157,7 +1185,8 @@ public final class Commands {
                     trowel.hud().flash(player, world, box);
                     if (cut) {
                         org.bukkit.block.data.BlockData air = trowel.air();
-                        Engine.Compute clear = RegionOps.set(box, (x, y, z) -> air);
+                        Engine.Compute clear = source == null ? RegionOps.set(box, (x, y, z) -> air)
+                                : RegionOps.replace(box, source, (x, y, z) -> air);
                         trowel.engine().submit(player, Engine.Job.of("Cut", world, box, context -> {
                             com.stackmc.trowel.engine.ChangeSet changes = clear.run(context);
                             live.forEach(changes::remove);
@@ -1651,6 +1680,12 @@ public final class Commands {
     com.stackmc.trowel.pattern.Palette palette(Player player, String raw) {
         return com.stackmc.trowel.pattern.Palette.parse(Patterns.expand(trowel.palettes().expand(player.getUniqueId(),
                 raw), player), trowel.host().markers());
+    }
+
+    /** The //gsmask of this player, parsed, or {@code null}. */
+    Mask sourceMask(Player player) {
+        String raw = trowel.session(player).getSourceMask();
+        return raw == null ? null : Masks.parse(trowel.expandMask(player.getUniqueId(), raw), trowel.host().markers());
     }
 
     Mask mask(Player player, String raw) {

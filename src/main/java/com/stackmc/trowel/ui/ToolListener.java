@@ -78,6 +78,15 @@ public final class ToolListener implements Listener {
             polygon(player, event);
         } else if (kind == TrowelItems.Kind.DEBUG) {
             debug(player, event);
+        } else if (kind == TrowelItems.Kind.NAVIGATION) {
+            Session session = trowel.session(player);
+            int now = Bukkit.getCurrentTick();
+            if (Session.recent(session.getLastWandTick(), now, DEBOUNCE_TICKS)) {
+                return;
+            }
+            session.setLastWandTick(now);
+            boolean left = event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR;
+            trowel.commands().navigate(player, !left);
         } else {
             brush(player, event);
         }

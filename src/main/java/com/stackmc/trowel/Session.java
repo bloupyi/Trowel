@@ -63,6 +63,8 @@ public final class Session {
 
     /** Mask applied to every operation, or {@code null}. */
     private String globalMask;
+    /** //gsmask: what //copy, //cut, //move and //stack take from the source; {@code null}: everything. */
+    private String sourceMask;
     /** {@code false}: operations never replace a marker. */
     private boolean editMarkers;
     /** Walk and fly through blocks in creative. */
@@ -326,5 +328,13 @@ public final class Session {
         }
         select(world, new Box(minX, box.minY(), minZ, maxX, box.maxY(), maxZ));
         return polygonPoints.size();
+    }
+
+    public String getSourceMask() {
+        return sourceMask;
+    }
+
+    public void setSourceMask(String sourceMask) {
+        this.sourceMask = sourceMask;
     }
 }

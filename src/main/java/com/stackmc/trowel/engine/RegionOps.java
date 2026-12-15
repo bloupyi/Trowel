@@ -451,15 +451,20 @@ public final class RegionOps {
      * blocks of {@code region} move when it is not {@code null}.
      */
     public static Engine.Compute move(Box box, Region region, int dx, int dy, int dz) {
+        return move(box, region, null, dx, dy, dz);
+    }
+
+    /** Only what the source mask selects moves, when it is not {@code null} (//gsmask). */
+    public static Engine.Compute move(Box box, Region region, Mask source, int dx, int dy, int dz) {
         return context -> {
             ChangeSet changes = context.changes();
             each(context, box, (x, y, z) -> {
-                if (region == null || region.contains(x, y, z)) {
+                if ((region == null || region.contains(x, y, z)) && (source == null || source.test(x, y, z, context.view()))) {
                     changes.set(x, y, z, context.air());
                 }
             });
             each(context, box, (x, y, z) -> {
-                if (region == null || region.contains(x, y, z)) {
+                if ((region == null || region.contains(x, y, z)) && (source == null || source.test(x, y, z, context.view()))) {
                     copyCell(context, changes, x, y, z, dx, dy, dz, false);
                 }
             });
@@ -469,6 +474,12 @@ public final class RegionOps {
 
     /** Repeats the selection (its region, when not {@code null}) {@code count} times in this direction, stuck to itself. */
     public static Engine.Compute stack(Box box, Region region, int count, int ux, int uy, int uz, boolean skipAir) {
+        return stack(box, region, null, count, ux, uy, uz, skipAir);
+    }
+
+    /** Only what the source mask selects is repeated, when it is not {@code null} (//gsmask). */
+    public static Engine.Compute stack(Box box, Region region, Mask source, int count, int ux, int uy, int uz,
+                                       boolean skipAir) {
         return context -> {
             ChangeSet changes = context.changes();
             for (int i = 1; i <= count; i++) {
@@ -476,7 +487,7 @@ public final class RegionOps {
                 int dy = uy * box.height() * i;
                 int dz = uz * box.depth() * i;
                 each(context, box, (x, y, z) -> {
-                    if (region == null || region.contains(x, y, z)) {
+                    if ((region == null || region.contains(x, y, z)) && (source == null || source.test(x, y, z, context.view()))) {
                         copyCell(context, changes, x, y, z, dx, dy, dz, skipAir);
                     }
                 });
