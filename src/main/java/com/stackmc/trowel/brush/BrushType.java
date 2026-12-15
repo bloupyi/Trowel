@@ -92,6 +92,8 @@ public enum BrushType {
             SIZE, HEIGHT, ITERATIONS, PATTERN, MASK),
     SCREE("Scree", Material.GRAVEL, "Stones rolling down slopes and piling up at the bottom.", null,
             SIZE, INTENSITY, PATTERN, MASK),
+    TREE("Tree", Material.OAK_SAPLING, "Grows a tree of the chosen species on the aimed block; hold to plant a forest.",
+            "Tree height", PROFILE, HEIGHT, MASK),
     LOFT("Loft", Material.STRING, "Right click adds the aimed block to the loft frame, sneak opens a new frame. "
             + "Left click to stretch the surface.", null,
             PATTERN);
@@ -132,7 +134,7 @@ public enum BrushType {
             case ITERATIONS -> this == BOULDER ? "Facet detail (1 to 4)"
                     : this == CRACKS ? "Number of cracks" : "Passes";
             case PRESET -> "Erosion mode";
-            case PROFILE -> this == FLATTEN ? "Mode" : "Shape";
+            case PROFILE -> this == FLATTEN ? "Mode" : this == TREE ? "Species" : "Shape";
             case NOISE -> "Noise";
             case PATTERN -> "Pattern";
             case MASK -> "Mask";

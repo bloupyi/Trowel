@@ -145,7 +145,7 @@ public final class TrowelItems {
             lines.add("Mode: " + s.preset());
         }
         if (type.uses(BrushType.Setting.PROFILE)) {
-            lines.add("Shape: " + s.profile());
+            lines.add(type.label(BrushType.Setting.PROFILE) + ": " + s.profile());
         }
         if (type.uses(BrushType.Setting.NOISE)) {
             lines.add("Noise: " + s.noise());

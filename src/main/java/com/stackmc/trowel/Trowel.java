@@ -130,6 +130,7 @@ public final class Trowel implements TrowelApi {
 
         listeners = List.of(new ToolListener(this), dialogs, paletteEditor, new NoPhysics(this));
         listeners.forEach(listener -> plugin.getServer().getPluginManager().registerEvents(listener, plugin));
+        com.stackmc.trowel.engine.Trees.prepare();
         commands.register();
         hud.start();
         noclip = new NoClip(this);

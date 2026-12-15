@@ -36,6 +36,7 @@ final class WorldCommands {
 
     static final String NAVIGATION = "Navigation";
     static final String CLEANUP = "Liquids and entities";
+    static final String TREES = "Trees";
     private static final int THRU_DISTANCE = 64;
 
     private final Trowel trowel;
@@ -65,6 +66,13 @@ final class WorldCommands {
                     Chat.info(p, "Compass given: left click //jumpto, right click //thru.");
                 }, null);
 
+        String species = String.join("|", com.stackmc.trowel.engine.Trees.Species.ids());
+        c.add("tree", TREES, "//tree <species> [height] [seed]",
+                "Grows a tree at your feet: " + String.join(", ", com.stackmc.trowel.engine.Trees.Species.ids())
+                        + ". Same seed, same tree.", this::tree, c.args("word:" + species, "n:8|12|16|24", "n:1|42"));
+        c.add("forestgen|forest", TREES, "//forestgen <species[,species...]|mix> [density %] [height]",
+                "Plants a forest on the ground of the selection (grass, dirt, sand, snow...), trees spaced by their size.",
+                this::forest, c.args("word:" + species + "|mix", "n:20|50|80", "n:8|12|16"));
         c.add("drain", CLEANUP, "//drain <radius> [-w]",
                 "Removes water and lava around you; -w also dries waterlogged blocks.", this::drain, c.args("n:5|10|20", "flag:-w"));
         c.add("fixwater", CLEANUP, "//fixwater <radius>",
@@ -228,6 +236,96 @@ final class WorldCommands {
         to.setZ(z + 0.5);
         player.setFallDistance(0);
         player.teleport(to);
+    }
+
+    // ----------------------------------------------------------------- trees
+
+    private static com.stackmc.trowel.engine.Trees.Species species(String raw) {
+        com.stackmc.trowel.engine.Trees.Species species = com.stackmc.trowel.engine.Trees.Species.parse(raw);
+        if (species == null) {
+            throw new IllegalArgumentException("Unknown species: " + raw + "."
+                    + com.stackmc.trowel.Suggest.hint(raw, com.stackmc.trowel.engine.Trees.Species.ids())
+                    + " Species: " + String.join(", ", com.stackmc.trowel.engine.Trees.Species.ids()) + ".");
+        }
+        return species;
+    }
+
+    private void tree(Player player, String[] args) {
+        com.stackmc.trowel.engine.Trees.Species species = species(Commands.need(args, 0, "//tree <species> [height] [seed]"));
+        int height = args.length > 1 ? Commands.integer(args[1], 4, 64, "Height") : species.size();
+        long seed = args.length > 2 ? Commands.integer(args[2], 0, Integer.MAX_VALUE, "Seed")
+                : java.util.concurrent.ThreadLocalRandom.current().nextInt(1, 1_000_000);
+        Block f = Commands.feet(player);
+        int x = f.getX();
+        int y = f.getY();
+        int z = f.getZ();
+        Box reads = new Box(x - height, y - 4, z - height, x + height, y + height * 2, z + height);
+        c.unclip();
+        trowel.engine().submit(player, Engine.Job.of("Tree", player.getWorld(), reads, context -> {
+            ChangeSet changes = context.changes();
+            com.stackmc.trowel.engine.Trees.place(changes, context.view(), species, height, seed, x, y, z);
+            return changes;
+        }).then(count -> {
+            if (count > 0) {
+                Chat.hint(player, species.id() + " " + height + ", seed " + seed + ": //tree " + species.id() + " "
+                        + height + " " + seed + " gives the same one.");
+            }
+        }));
+    }
+
+    private void forest(Player player, String[] args) {
+        String usage = "//forestgen <species[,species...]|mix> [density %] [height]";
+        String raw = Commands.need(args, 0, usage).toLowerCase(Locale.ROOT);
+        List<com.stackmc.trowel.engine.Trees.Species> kinds = new ArrayList<>();
+        if (raw.equals("mix")) {
+            kinds.addAll(List.of(com.stackmc.trowel.engine.Trees.Species.OAK, com.stackmc.trowel.engine.Trees.Species.BIRCH,
+                    com.stackmc.trowel.engine.Trees.Species.SPRUCE, com.stackmc.trowel.engine.Trees.Species.DARK_OAK));
+        } else {
+            for (String part : raw.split(",")) {
+                kinds.add(species(part));
+            }
+        }
+        int density = args.length > 1 ? Commands.integer(args[1], 1, 100, "Density") : 40;
+        Integer fixed = args.length > 2 ? Commands.integer(args[2], 4, 64, "Height") : null;
+        Box box = c.region(player);
+        com.stackmc.trowel.geom.Region shape = trowel.session(player).region(player.getWorld());
+        c.unclip();
+        int tallest = fixed != null ? fixed : kinds.stream().mapToInt(com.stackmc.trowel.engine.Trees.Species::size).max().orElse(12);
+        int grow = (int) Math.ceil(tallest * 1.2);
+        Box reads = new Box(box.minX() - grow, box.minY() - 4, box.minZ() - grow, box.maxX() + grow,
+                box.maxY() + grow * 2, box.maxZ() + grow);
+        long seed = java.util.concurrent.ThreadLocalRandom.current().nextLong();
+        trowel.engine().submit(player, Engine.Job.of("Forest", player.getWorld(), reads, context -> {
+            ChangeSet changes = context.changes();
+            java.util.Random random = new java.util.Random(seed);
+            int cell = Math.max(4, (int) Math.round(tallest * 0.45));
+            context.progress().phase("planting", (box.width() / cell + 1));
+            for (int gx = box.minX(); gx <= box.maxX(); gx += cell) {
+                context.progress().tick(1);
+                for (int gz = box.minZ(); gz <= box.maxZ(); gz += cell) {
+                    if (random.nextInt(100) >= density) {
+                        continue;
+                    }
+                    int x = Math.min(box.maxX(), gx + random.nextInt(cell));
+                    int z = Math.min(box.maxZ(), gz + random.nextInt(cell));
+                    for (int y = box.maxY(); y > box.minY(); y--) {
+                        Material type = context.view().type(x, y - 1, z);
+                        if (type.isAir() || com.stackmc.trowel.engine.Trees.replaceable(type)) {
+                            continue;
+                        }
+                        if (com.stackmc.trowel.engine.Trees.ground(type) && (shape == null || shape.contains(x, y, z))) {
+                            com.stackmc.trowel.engine.Trees.Species kind = kinds.get(random.nextInt(kinds.size()));
+                            int base = fixed != null ? fixed : kind.size();
+                            int height = Math.max(4, (int) Math.round(base * (0.8 + random.nextDouble() * 0.4)));
+                            com.stackmc.trowel.engine.Trees.place(changes, context.view(), kind, height,
+                                    random.nextLong(), x, y, z);
+                        }
+                        break;
+                    }
+                }
+            }
+            return changes;
+        }));
     }
 
     // --------------------------------------------------------------- liquids

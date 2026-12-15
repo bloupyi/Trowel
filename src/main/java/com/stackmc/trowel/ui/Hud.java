@@ -426,6 +426,13 @@ public final class Hud {
                     circle(player, cx, target.getY() + 1.02, cz, r, 'y', LEVEL);
                 }
             }
+            case TREE -> {
+                double half = s.height() * 0.4;
+                circle(player, cx + face.getModX(), target.getY() + face.getModY() + s.height() * 0.7, cz + face.getModZ(),
+                        half, 'y', color);
+                line(player, cx + face.getModX(), cy + face.getModY(), cz + face.getModZ(), cx + face.getModX(),
+                        cy + face.getModY() + s.height() * 0.6, cz + face.getModZ(), color);
+            }
             case STAMP -> {
                 Clipboard clipboard = session == null ? null : session.getClipboard();
                 if (clipboard != null) {
@@ -477,6 +484,7 @@ public final class Hud {
             case STAMP, LOFT -> dust(255, 255, 255, 0.8f);
             case SPIKE -> dust(190, 120, 255, 0.8f);
             case BLOB, BOULDER -> dust(170, 140, 110, 0.8f);
+            case TREE -> dust(90, 200, 80, 0.8f);
             case BUCKET -> dust(90, 200, 255, 0.8f);
             case DISK, RING -> dust(110, 200, 255, 0.8f);
             case UNDERLAY, FILLDOWN -> dust(160, 120, 80, 0.8f);
