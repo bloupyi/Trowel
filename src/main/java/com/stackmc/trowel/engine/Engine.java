@@ -80,6 +80,23 @@ public final class Engine {
         });
     }
 
+    /** Once the player is free, runs the brush stroke that waited, if any. */
+    private void afterIdle(Player player, Session session) {
+        if (session.getPendingStroke() == null) {
+            return;
+        }
+        Bukkit.getScheduler().runTask(trowel.plugin(), () -> {
+            Job pending = session.getPendingStroke();
+            if (pending == null || session.isBusy()) {
+                return;
+            }
+            session.setPendingStroke(null);
+            if (player.isOnline() && player.getWorld().equals(pending.world())) {
+                submit(player, pending);
+            }
+        });
+    }
+
     /** Stops computing: operations under way are dropped, nothing they computed is placed. */
     public void shutdown() {
         workers.shutdownNow();
@@ -164,6 +181,9 @@ public final class Engine {
         if (session.isBusy()) {
             if (job.stroke() == null) {
                 Chat.error(player, "An operation is already running.");
+            } else {
+                // The latest stroke waits for the running one, instead of being dropped.
+                session.setPendingStroke(job);
             }
             return;
         }
@@ -292,6 +312,7 @@ public final class Engine {
                 Bukkit.getScheduler().runTask(trowel.plugin(), () -> {
                     stop(ticker);
                     session.setBusy(false);
+                    afterIdle(player, session);
                     session.setRunning(null);
                     try {
                         then.accept(result);
@@ -316,6 +337,7 @@ public final class Engine {
      */
     private void abort(Player player, Session session, String label, Throwable e, boolean quiet) {
         session.setBusy(false);
+        afterIdle(player, session);
         session.setRunning(null);
         if (!player.isOnline()) {
             return;
@@ -511,6 +533,7 @@ public final class Engine {
             }
         }
         session.setBusy(false);
+        afterIdle(player, session);
         session.setRunning(null);
 
         if (run.isEmpty()) {
@@ -853,6 +876,7 @@ public final class Engine {
         }
         CompletableFuture.allOf(loads.toArray(CompletableFuture[]::new)).whenComplete((done, error) -> onMain(() -> {
             session.setBusy(false);
+            afterIdle(player, session);
             if (error != null || Bukkit.getWorld(world.getUID()) == null) {
                 if (error != null) {
                     trowel.plugin().getLogger().log(Level.WARNING, "Set biome failed", error);
@@ -970,6 +994,7 @@ public final class Engine {
             writeBiomes(world, undo ? batch.biomesBefore : batch.biomesAfter);
             trowel.host().changed(world, !params.isEmpty());
             session.setBusy(false);
+            afterIdle(player, session);
             session.setRunning(null);
             Deque<Batch> to = undo ? session.getRedo() : session.getUndo();
             to.push(batch);
@@ -1203,6 +1228,7 @@ public final class Engine {
             writeBiomes(world, part.biomesBefore);
             trowel.host().changed(world, !part.paramsBefore.isEmpty());
             session.setBusy(false);
+            afterIdle(player, session);
             session.setRunning(null);
             session.getRedo().push(part);
             Chat.info(player, part.label + ": ", part.before.isEmpty() && part.paramsBefore.isEmpty()

@@ -29,6 +29,8 @@ public final class Session {
     private final Deque<Batch> undo = new ArrayDeque<>();
     private final Deque<Batch> redo = new ArrayDeque<>();
     private Clipboard clipboard;
+    /** A brush stroke asked for while an operation was running: it runs right after. */
+    private com.stackmc.trowel.engine.Engine.Job pendingStroke;
     /** The clipboards before the current one, newest first (//clipboard). */
     private final Deque<Clipboard> clipboardHistory = new ArrayDeque<>();
     /** Clipboards kept under a name for the session (//clipboard save). */
