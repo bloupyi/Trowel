@@ -50,6 +50,12 @@ public final class Views {
                 ChunkSnapshot chunk = chunks.get(chunkKey(x >> 4, z >> 4));
                 return chunk == null ? Material.AIR : chunk.getBlockType(x & 15, y, z & 15);
             }
+
+            @Override
+            public org.bukkit.block.Biome biome(int x, int y, int z) {
+                ChunkSnapshot chunk = chunks.get(chunkKey(x >> 4, z >> 4));
+                return chunk == null ? null : chunk.getBiome(x & 15, Math.max(minY, Math.min(maxY, y)), z & 15);
+            }
         };
     }
 
@@ -72,6 +78,11 @@ public final class Views {
             public Material type(int x, int y, int z) {
                 return base.marker(x, y, z) ? Material.AIR : base.type(x, y, z);
             }
+
+            @Override
+            public org.bukkit.block.Biome biome(int x, int y, int z) {
+                return base.biome(x, y, z);
+            }
         };
     }
 
@@ -87,6 +98,11 @@ public final class Views {
             @Override
             public boolean marker(int x, int y, int z) {
                 return !changes.containsKey(Keys.pack(x, y, z)) && base.marker(x, y, z);
+            }
+
+            @Override
+            public org.bukkit.block.Biome biome(int x, int y, int z) {
+                return base.biome(x, y, z);
             }
         };
     }
@@ -117,6 +133,11 @@ public final class Views {
                     return Material.AIR;
                 }
                 return world.getBlockAt(x, y, z).getType();
+            }
+
+            @Override
+            public org.bukkit.block.Biome biome(int x, int y, int z) {
+                return world.getBiome(x, Math.max(minY, Math.min(maxY, y)), z);
             }
         };
     }

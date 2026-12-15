@@ -53,7 +53,7 @@ final class AdvancedCommands {
     static final String EXPRESSIONS = "Expressions and generation";
 
     private static final Set<Character> VALUE_FLAGS = Set.of('p', 'q', 'r', 's', 't', 'n', 'e', 'm', 'i', 'x', 'w');
-    private static final Set<Character> BOOL_FLAGS = Set.of('h', 'c', 'z', 'o', 'a');
+    private static final Set<Character> BOOL_FLAGS = Set.of('h', 'c', 'z', 'o', 'i');
     private static final java.util.regex.Pattern RADII = java.util.regex.Pattern.compile("^[0-9.]+(?::[0-9.]+)?(?:,[0-9.]+(?::[0-9.]+)?)*$");
 
     private final Trowel trowel;
@@ -269,7 +269,7 @@ final class AdvancedCommands {
 
         Sweep.Fill fill;
         if (shape.equals("clipboard")) {
-            fill = clipboardFill(clipboard, clipHalfW, clipHalfH, bools.contains('z'), bools.contains('a'));
+            fill = clipboardFill(clipboard, clipHalfW, clipHalfH, bools.contains('z'), bools.contains('i'));
         } else if (section.valued() && !(material.startsWith("#") && !material.startsWith("##"))) {
             Palette palette = c.palette(player, material);
             boolean integer = bools.contains('o');
@@ -362,7 +362,7 @@ final class AdvancedCommands {
         player.sendMessage(Component.text("  Advanced: ", NamedTextColor.DARK_AQUA)
                 .append(Component.text("noise <palette> [radii] [noise] [depth] [-i expression], ", NamedTextColor.GOLD))
                 .append(Component.text("expr <palette> [radii] <expression> [-z] [-o] [-x reach], ", NamedTextColor.GOLD))
-                .append(Component.text("clipboard [radii] [-z] [-a]", NamedTextColor.GOLD)));
+                .append(Component.text("clipboard [radii] [-z] [-i]", NamedTextColor.GOLD)));
         Chat.hint(player, "Radii: 5, or 1,12 (grows), 1,12,1, 1,0.2:12,1 (keyframes).");
         Chat.hint(player, "-w Slabs|SlabsAndStairs|Panes|Layers: shaping blocks on the surface, like ezEdits smoothblocks.");
         Chat.hint(player, "-t twist (degrees per diameter), -r roll or start,end, -s stretch, -e flat|soft|spike|round|cube, "
@@ -413,7 +413,7 @@ final class AdvancedCommands {
             }
         }
         if (last.startsWith("-")) {
-            return Commands.filter(List.of("-t", "-r", "-s", "-e", "-n", "-q", "-p", "-h", "-c", "-m", "-z", "-o", "-a",
+            return Commands.filter(List.of("-t", "-r", "-s", "-e", "-n", "-q", "-p", "-h", "-c", "-m", "-z", "-o", "-i",
                     "-i", "-x"), last);
         }
         String shape = null;

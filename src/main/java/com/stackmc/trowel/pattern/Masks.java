@@ -113,6 +113,11 @@ public final class Masks {
     private static Mask special(Special s, MarkerSupport markers) {
         return switch (s.name()) {
             case "expr", "ex", "expression" -> expression(s.need(0, "#expr[expression]"));
+            case "biome" -> biome(s.need(0, "#biome[biome]"));
+            case "tag" -> {
+                Set<Material> tag = tag("#tag:" + s.need(0, "#tag[tag]").toLowerCase(Locale.ROOT));
+                yield (x, y, z, view) -> tag.contains(view.type(x, y, z));
+            }
             case "noise", "eznm", "eznoisemask", "nm" -> {
                 boolean ez = !s.name().equals("noise");
                 NoiseSpec spec = NoiseSpec.parse(s.need(0, "#noise[noise][threshold]"), 0.1);
@@ -352,10 +357,40 @@ public final class Masks {
                 return slope >= min && slope <= max;
             };
         }
+        if (lower.startsWith("$")) {
+            return biome(lower.substring(1));
+        }
+        if (lower.startsWith("#") && lower.contains(",")) {
+            return blocks(term, markers);
+        }
         if (lower.startsWith("#")) {
-            throw new IllegalArgumentException("Unknown mask: " + term);
+            Set<Material> tag = tag(lower);
+            if (tag != null) {
+                return (x, y, z, view) -> tag.contains(view.type(x, y, z));
+            }
+            throw new IllegalArgumentException("Unknown mask: " + term + "." + com.stackmc.trowel.Suggest.hint(term,
+                    List.of("#air", "#existing", "#solid", "#surface", "#exposed", "#marker", "#fullblock",
+                            "#lightsource", "#attached", "#wall", "#ceiling", "#floor")));
         }
         return blocks(term, markers);
+    }
+
+    /** {@code $plains}: blocks standing in that biome. */
+    private static Mask biome(String name) {
+        org.bukkit.block.Biome biome = Lookups.biome(name);
+        return (x, y, z, view) -> biome.equals(view.biome(x, y, z));
+    }
+
+    /** {@code #logs}, {@code #tag:logs}, {@code #minecraft:logs}: the blocks of a tag, or {@code null}. */
+    private static Set<Material> tag(String lower) {
+        boolean explicit = lower.startsWith("#tag:");
+        String name = explicit ? lower.substring(5) : lower.substring(1);
+        Set<Material> types = Lookups.tag(name);
+        if (types == null && explicit) {
+            throw new IllegalArgumentException("Unknown block tag: " + name + "."
+                    + com.stackmc.trowel.Suggest.hint(name, Lookups.tagNames()));
+        }
+        return types;
     }
 
     private static Mask near(Mask inner, int radius) {
@@ -379,6 +414,15 @@ public final class Masks {
         List<BlockData> states = new ArrayList<>();
         for (String token : Tokens.split(list, ',')) {
             String lower = token.toLowerCase(Locale.ROOT).replaceFirst("^\\d+(\\.\\d+)?%", "");
+            if (lower.startsWith("#")) {
+                Set<Material> tag = tag(lower);
+                if (tag == null) {
+                    throw new IllegalArgumentException("Unknown block tag: " + token + "."
+                            + com.stackmc.trowel.Suggest.hint(lower.substring(1), Lookups.tagNames()));
+                }
+                types.addAll(tag);
+                continue;
+            }
             Material marker = markers.resolve(lower.startsWith("marker:") ? lower.substring(7) : lower);
             if (marker != null) {
                 named.add(marker);
@@ -389,12 +433,12 @@ public final class Masks {
                     states.add(Bukkit.createBlockData(lower));
                     continue;
                 } catch (IllegalArgumentException e) {
-                    throw new IllegalArgumentException("Unknown block: " + token);
+                    throw new IllegalArgumentException("Unknown block: " + token + "." + com.stackmc.trowel.Suggest.block(token));
                 }
             }
             Material material = Material.matchMaterial(lower);
             if (material == null || !material.isBlock()) {
-                throw new IllegalArgumentException("Unknown block: " + token);
+                throw new IllegalArgumentException("Unknown block: " + token + "." + com.stackmc.trowel.Suggest.block(token));
             }
             types.add(material);
         }

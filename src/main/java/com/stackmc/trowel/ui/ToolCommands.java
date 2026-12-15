@@ -73,9 +73,9 @@ final class ToolCommands {
         c.add("revolve", TOOLS, "//revolve <copies> [start angle] [end angle] [height] [-r]",
                 "Turns copies of the selection around you: colonnades, spiral stairs, crowns.",
                 this::revolve, c.args("n:4|8|12|16", "n:0", "n:360", "n:0|10|20", "flag:-r"));
-        c.add("resize|scale", TOOLS, "//resize <scale> [-a]",
-                "Enlarges or shrinks the content of the selection from its bottom corner; -a keeps air.",
-                this::resize, c.args("n:0.5|1.5|2|3", "flag:-a"));
+        c.add("resize|scale", TOOLS, "//resize <scale> [-i]",
+                "Enlarges or shrinks the content of the selection from its bottom corner; -i also writes its air.",
+                this::resize, c.args("n:0.5|1.5|2|3", "flag:-i"));
         c.add("colorreplace|cr", TOOLS, "//colorreplace <color> <color> [-b] [-g]",
                 "Changes one color into another on wool, concrete, terracotta, glass... -b without banners, -g without glazed terracotta.",
                 this::colorReplace, (p, a) -> a.length <= 2 ? Commands.filter(Arrays.stream(DyeColor.values())
@@ -318,7 +318,7 @@ final class ToolCommands {
     private void resize(Player player, String[] args) {
         Set<String> flags = Commands.flags(args);
         String[] rest = Commands.plain(args);
-        double scale = number(Commands.need(rest, 0, "//resize <scale> [-a]"), "Scale");
+        double scale = number(Commands.need(rest, 0, "//resize <scale> [-i]"), "Scale");
         if (scale <= 0.05 || scale > 8) {
             throw new IllegalArgumentException("Scale: between 0.05 and 8.");
         }
@@ -327,7 +327,7 @@ final class ToolCommands {
                 box.minX() + Math.max(0, (int) Math.round(box.width() * scale) - 1),
                 box.minY() + Math.max(0, (int) Math.round(box.height() * scale) - 1),
                 box.minZ() + Math.max(0, (int) Math.round(box.depth() * scale) - 1));
-        boolean air = flags.contains("a");
+        boolean air = flags.contains("i");
         World world = player.getWorld();
         Box reads = box.union(scaled);
         trowel.engine().submit(player, Engine.Job.of("Resize", world, reads, context -> {

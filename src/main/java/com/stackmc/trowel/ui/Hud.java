@@ -377,7 +377,7 @@ public final class Hud {
         if (s.type() == BrushType.LOFT) {
             return;
         }
-        RayTraceResult hit = player.rayTraceBlocks(trowel.settings().reach(), FluidCollisionMode.NEVER);
+        RayTraceResult hit = ToolListener.brushHit(player, trowel.settings().reach());
         if (hit == null || hit.getHitBlock() == null) {
             return;
         }

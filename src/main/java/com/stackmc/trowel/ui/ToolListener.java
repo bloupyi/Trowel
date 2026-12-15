@@ -269,6 +269,12 @@ public final class ToolListener implements Listener {
 
     // ------------------------------------------------------------------ brush
 
+    /** Where a brush aims: through grass, flowers, torches and other blocks you walk through, and water. */
+    static RayTraceResult brushHit(Player player, double reach) {
+        org.bukkit.Location eye = player.getEyeLocation();
+        return player.getWorld().rayTraceBlocks(eye, eye.getDirection(), reach, FluidCollisionMode.NEVER, true);
+    }
+
     private void brush(Player player, PlayerInteractEvent event) {
         Session session = trowel.session(player);
         int now = Bukkit.getCurrentTick();
@@ -293,7 +299,7 @@ public final class ToolListener implements Listener {
             return;
         }
 
-        RayTraceResult hit = player.rayTraceBlocks(trowel.settings().reach(), FluidCollisionMode.NEVER);
+        RayTraceResult hit = brushHit(player, trowel.settings().reach());
         if (hit == null || hit.getHitBlock() == null) {
             Chat.bar(player, "No block in reach.", NamedTextColor.RED);
             return;

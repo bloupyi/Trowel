@@ -401,7 +401,7 @@ public final class Engine {
                 long key = Views.chunkKey(cx, cz);
                 loads.add(world.getChunkAtAsync(cx, cz).thenAcceptAsync(chunk -> {
                     if (!progress.cancelled()) {
-                        chunks.put(key, chunk.getChunkSnapshot(false, false, false));
+                        chunks.put(key, chunk.getChunkSnapshot(false, true, false));
                         for (BlockState state : chunk.getTileEntities(block -> box.contains(block.getX(), block.getY(),
                                 block.getZ()), true)) {
                             tiles.put(Keys.pack(state.getX(), state.getY(), state.getZ()), state);
@@ -480,6 +480,16 @@ public final class Engine {
     private void finish(Player player, Session session, Job job, ChangeSet changes, Batch run, boolean cancelled) {
         World world = job.world();
         boolean paramsChanged = writeParams(world, changes, run);
+        if (!cancelled && !changes.biomes().isEmpty()) {
+            changes.biomes().forEach((key, biome) -> {
+                Biome before = world.getBiome(Keys.x(key), Keys.y(key), Keys.z(key));
+                if (!before.equals(biome)) {
+                    run.biomesBefore.put((long) key, before);
+                    run.biomesAfter.put((long) key, biome);
+                }
+            });
+            writeBiomes(world, run.biomesAfter);
+        }
         if (!cancelled) {
             for (EntityCopy entity : changes.entities()) {
                 UUID id = entity.spawn(world);

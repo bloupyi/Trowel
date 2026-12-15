@@ -97,6 +97,8 @@ public final class Batch {
             tilesAfter.remove(key);
         }
         tilesAfter.putAll(next.tilesAfter);
+        next.biomesBefore.forEach(biomesBefore::putIfAbsent);
+        biomesAfter.putAll(next.biomesAfter);
         lastTick = next.lastTick;
     }
 
