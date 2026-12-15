@@ -83,6 +83,11 @@ public final class Engine {
     /** Stops computing: operations under way are dropped, nothing they computed is placed. */
     public void shutdown() {
         workers.shutdownNow();
+        placing.clear();
+        if (placer != null) {
+            placer.cancel();
+            placer = null;
+        }
         waiting.clear();
     }
 
@@ -623,15 +628,57 @@ public final class Engine {
      * @param label    progress shown as a subtitle, or {@code null} to stay quiet
      * @param progress stops placing if the player cancels, or {@code null}
      */
+    /** Below this many blocks, an operation is placed at once when nothing else is placing (brush strokes). */
+    private static final int AT_ONCE = 1024;
+
+    /** Operations placing their blocks, sharing the budget of each tick. */
+    private final java.util.List<Placement> placing = new java.util.ArrayList<>();
+    private BukkitTask placer;
+
+    private final class Placement {
+        final Player player;
+        final World world;
+        final UUID worldId;
+        final LongArrayList keys;
+        final LongFunction<BlockData> wanted;
+        final LongFunction<BlockState> tiles;
+        final Batch record;
+        final String label;
+        final Progress progress;
+        final Runnable done;
+        final Consumer<Throwable> failed;
+        final int[] cursor = {0};
+
+        Placement(Player player, World world, LongArrayList keys, LongFunction<BlockData> wanted,
+                  LongFunction<BlockState> tiles, Batch record, String label, Progress progress, Runnable done,
+                  Consumer<Throwable> failed) {
+            this.player = player;
+            this.world = world;
+            this.worldId = world.getUID();
+            this.keys = keys;
+            this.wanted = wanted;
+            this.tiles = tiles;
+            this.record = record;
+            this.label = label;
+            this.progress = progress;
+            this.done = done;
+            this.failed = failed;
+        }
+    }
+
+    /**
+     * Places the blocks. Every operation goes through one shared line: each tick, the server gives
+     * its block budget ({@code limits.blocks-per-tick}) to all the operations placing, in equal shares,
+     * and lowers it while the server is busy (average tick above 30 ms), down to a tenth past 48 ms.
+     * Several builders placing at once no longer multiply the load.
+     */
     private void write(Player player, World world, LongArrayList keys, LongFunction<BlockData> wanted,
                        LongFunction<BlockState> tiles, Batch record, String label, Progress progress, Runnable done,
                        Consumer<Throwable> failed) {
-        int perTick = trowel.settings().blocksPerTick();
-        int[] cursor = {0};
-        UUID worldId = world.getUID();
-        if (keys.size() <= perTick) {
+        Placement placement = new Placement(player, world, keys, wanted, tiles, record, label, progress, done, failed);
+        if (keys.size() <= Math.min(AT_ONCE, budget()) && placing.isEmpty()) {
             try {
-                writeSome(world, keys, wanted, tiles, record, cursor, perTick);
+                writeSome(world, keys, wanted, tiles, record, placement.cursor, keys.size());
             } catch (Throwable e) {
                 failed.accept(e);
                 return;
@@ -639,36 +686,67 @@ public final class Engine {
             done.run();
             return;
         }
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                try {
-                    if (Bukkit.getWorld(worldId) == null) {
-                        cancel();
-                        failed.accept(new IllegalArgumentException("the world was closed while placing."));
-                        return;
-                    }
-                    if (progress != null && progress.cancelled()) {
-                        cancel();
-                        done.run();
-                        return;
-                    }
-                    writeSome(world, keys, wanted, tiles, record, cursor, perTick);
-                    if (cursor[0] < keys.size()) {
-                        if (label != null && player.isOnline()) {
-                            subtitle(player, label + ": placing " + (100L * cursor[0] / keys.size()) + "% ("
-                                    + Progress.blocks(cursor[0]) + " of " + keys.size() + ")", NamedTextColor.AQUA, 25);
-                        }
-                        return;
-                    }
-                    cancel();
-                    done.run();
-                } catch (Throwable e) {
-                    cancel();
-                    failed.accept(e);
-                }
+        placing.add(placement);
+        if (placer == null) {
+            placer = Bukkit.getScheduler().runTaskTimer(trowel.plugin(), this::placeTick, 0L, 1L);
+        }
+    }
+
+    /** The blocks the server may place this tick, all operations together. */
+    int budget() {
+        return budget(trowel.settings().blocksPerTick(), Bukkit.getAverageTickTime());
+    }
+
+    /** Full budget up to 30 ms a tick, then less and less, a tenth past 48 ms (never below 256). */
+    static int budget(int max, double mspt) {
+        if (mspt <= 30) {
+            return max;
+        }
+        double t = Math.min(1, (mspt - 30) / 18.0);
+        return Math.max(Math.min(max, 256), (int) (max * (1 - 0.9 * t)));
+    }
+
+    private void placeTick() {
+        if (placing.isEmpty()) {
+            if (placer != null) {
+                placer.cancel();
+                placer = null;
             }
-        }.runTaskTimer(trowel.plugin(), 0L, 1L);
+            return;
+        }
+        int budget = budget();
+        boolean slowed = budget < trowel.settings().blocksPerTick();
+        int share = Math.max(64, budget / placing.size());
+        int sharing = placing.size();
+        for (Placement p : new java.util.ArrayList<>(placing)) {
+            try {
+                if (Bukkit.getWorld(p.worldId) == null) {
+                    placing.remove(p);
+                    p.failed.accept(new IllegalArgumentException("the world was closed while placing."));
+                    continue;
+                }
+                if (p.progress != null && p.progress.cancelled()) {
+                    placing.remove(p);
+                    p.done.run();
+                    continue;
+                }
+                writeSome(p.world, p.keys, p.wanted, p.tiles, p.record, p.cursor, share);
+                if (p.cursor[0] < p.keys.size()) {
+                    if (p.label != null && p.player.isOnline()) {
+                        subtitle(p.player, p.label + ": placing " + (100L * p.cursor[0] / p.keys.size()) + "% ("
+                                + Progress.blocks(p.cursor[0]) + " of " + p.keys.size() + ")"
+                                + (sharing > 1 ? ", " + sharing + " placing at once" : "")
+                                + (slowed ? ", slowed: server busy" : ""), NamedTextColor.AQUA, 25);
+                    }
+                    continue;
+                }
+                placing.remove(p);
+                p.done.run();
+            } catch (Throwable e) {
+                placing.remove(p);
+                p.failed.accept(e);
+            }
+        }
     }
 
     /** Blocks that keep data of their own, by type: asked once per type, then remembered. */
