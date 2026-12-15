@@ -337,4 +337,130 @@ public final class Session {
     public void setSourceMask(String sourceMask) {
         this.sourceMask = sourceMask;
     }
+
+    /** A point picked up with a wand, waiting to be put down elsewhere: which list, which frame, which point. */
+    public record Grab(String kind, int frame, int index) {
+    }
+
+    private Grab grabbed;
+
+    public Grab getGrabbed() {
+        return grabbed;
+    }
+
+    public void setGrabbed(Grab grabbed) {
+        this.grabbed = grabbed;
+    }
+
+    /**
+     * The spline or loft point nearest to this block, within {@code reach} blocks, or {@code null}.
+     * Spline points: kind "point"; loft points: kind "loft" with their frame.
+     */
+    public Grab nearestPoint(Location at, double reach) {
+        Grab best = null;
+        double bestDistance = reach * reach;
+        for (int i = 0; i < points.size(); i++) {
+            double d = distance(points.get(i), at);
+            if (d <= bestDistance) {
+                bestDistance = d;
+                best = new Grab("point", 0, i);
+            }
+        }
+        for (int f = 0; f < frames.size(); f++) {
+            java.util.List<Location> frame = frames.get(f);
+            for (int i = 0; i < frame.size(); i++) {
+                double d = distance(frame.get(i), at);
+                if (d <= bestDistance) {
+                    bestDistance = d;
+                    best = new Grab("loft", f, i);
+                }
+            }
+        }
+        return best;
+    }
+
+    /** The polygon or convex point nearest to this block, within {@code reach} blocks, or {@code null}. */
+    public Grab nearestShapePoint(Location at, double reach) {
+        boolean convex = shape == Shape.CONVEX;
+        java.util.List<Location> list = convex ? convexPoints : polygonPoints;
+        Grab best = null;
+        double bestDistance = reach * reach;
+        for (int i = 0; i < list.size(); i++) {
+            double d = distance(list.get(i), at);
+            if (d <= bestDistance) {
+                bestDistance = d;
+                best = new Grab(convex ? "convex" : "poly", 0, i);
+            }
+        }
+        return best;
+    }
+
+    private static double distance(Location a, Location b) {
+        if (a.getWorld() == null || !a.getWorld().equals(b.getWorld())) {
+            return Double.MAX_VALUE;
+        }
+        double dx = a.getBlockX() - b.getBlockX();
+        double dy = a.getBlockY() - b.getBlockY();
+        double dz = a.getBlockZ() - b.getBlockZ();
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    /** Puts a picked up point at this block. Returns its number, from 1. */
+    public int movePoint(Grab grab, Location to) {
+        Location block = to.toBlockLocation();
+        World world = to.getWorld();
+        switch (grab.kind()) {
+            case "point" -> {
+                check(grab.index(), points.size());
+                points.set(grab.index(), block);
+            }
+            case "loft" -> {
+                if (grab.frame() < 0 || grab.frame() >= frames.size()) {
+                    throw new IllegalArgumentException("That loft frame no longer exists.");
+                }
+                check(grab.index(), frames.get(grab.frame()).size());
+                frames.get(grab.frame()).set(grab.index(), block);
+            }
+            case "poly" -> {
+                if (!polygonal(world)) {
+                    throw new IllegalArgumentException("No polygon selection here.");
+                }
+                check(grab.index(), polygonPoints.size());
+                Box box = selection(world);
+                polygonPoints.set(grab.index(), block);
+                int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+                for (Location point : polygonPoints) {
+                    minX = Math.min(minX, point.getBlockX());
+                    maxX = Math.max(maxX, point.getBlockX());
+                    minZ = Math.min(minZ, point.getBlockZ());
+                    maxZ = Math.max(maxZ, point.getBlockZ());
+                }
+                select(world, new Box(minX, Math.min(box.minY(), block.getBlockY()), minZ, maxX,
+                        Math.max(box.maxY(), block.getBlockY()), maxZ));
+            }
+            case "convex" -> {
+                if (!convex(world)) {
+                    throw new IllegalArgumentException("No convex selection here.");
+                }
+                check(grab.index(), convexPoints.size());
+                convexPoints.set(grab.index(), block);
+                hull = null;
+                Box bounds = null;
+                for (Location point : convexPoints) {
+                    Box one = new Box(point.getBlockX(), point.getBlockY(), point.getBlockZ(),
+                            point.getBlockX(), point.getBlockY(), point.getBlockZ());
+                    bounds = bounds == null ? one : bounds.union(one);
+                }
+                select(world, bounds);
+            }
+            default -> throw new IllegalArgumentException("Unknown point kind: " + grab.kind());
+        }
+        return grab.index() + 1;
+    }
+
+    private static void check(int index, int size) {
+        if (index < 0 || index >= size) {
+            throw new IllegalArgumentException("That point no longer exists.");
+        }
+    }
 }

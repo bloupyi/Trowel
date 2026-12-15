@@ -119,6 +119,10 @@ public final class ToolListener implements Listener {
 
         boolean left = event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR;
         if (left && player.isSneaking()) {
+            if (grabOrDrop(player, session, block, false)) {
+                trowel.hud().showSelection(player);
+                return;
+            }
             session.getPoints().removeIf(point -> !player.getWorld().equals(point.getWorld()));
             session.getPoints().add(block.getLocation());
             Chat.info(player, "Spline point " + session.getPoints().size() + ": ",
@@ -151,6 +155,17 @@ public final class ToolListener implements Listener {
 
         boolean left = event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR;
         String command = session.getShape() == Session.Shape.CONVEX ? "convex" : "poly";
+        if (!left && player.isSneaking()) {
+            Block block = event.getClickedBlock();
+            if (block == null) {
+                RayTraceResult hit = player.rayTraceBlocks(trowel.settings().reach(), FluidCollisionMode.NEVER);
+                block = hit == null ? null : hit.getHitBlock();
+            }
+            if (block != null && grabOrDrop(player, session, block, true)) {
+                trowel.hud().showSelection(player);
+                return;
+            }
+        }
         if (left && player.isSneaking()) {
             trowel.commands().execute(player, command + " clear");
         } else if (left) {
@@ -167,6 +182,38 @@ public final class ToolListener implements Listener {
             }
             trowel.commands().execute(player, command + " add " + block.getX() + " " + block.getY() + " " + block.getZ());
         }
+    }
+
+    /**
+     * Picks up the point on this block, or puts down the one picked up: spline and loft points with
+     * the wand, polygon and convex points with the polygon wand.
+     *
+     * @return {@code false} when there was nothing to pick up or put down here
+     */
+    private boolean grabOrDrop(Player player, Session session, Block block, boolean shape) {
+        Session.Grab held = session.getGrabbed();
+        boolean shapeKind = held != null && (held.kind().equals("poly") || held.kind().equals("convex"));
+        if (held != null && shapeKind == shape) {
+            session.setGrabbed(null);
+            try {
+                int n = session.movePoint(held, block.getLocation());
+                Chat.info(player, "Point " + n + " moved to ", block.getX() + " " + block.getY() + " " + block.getZ());
+                trowel.audit().command(player, "/trowel " + (shape ? held.kind() : "point") + " move " + n + " "
+                        + block.getX() + " " + block.getY() + " " + block.getZ());
+            } catch (IllegalArgumentException e) {
+                Chat.error(player, e.getMessage());
+            }
+            return true;
+        }
+        Session.Grab near = shape ? session.nearestShapePoint(block.getLocation(), 0)
+                : session.nearestPoint(block.getLocation(), 0);
+        if (near == null) {
+            return false;
+        }
+        session.setGrabbed(near);
+        Chat.info(player, (near.kind().equals("loft") ? "Loft point " : "Point ") + (near.index() + 1)
+                + " picked up: ", (shape ? "sneak + right click" : "sneak + left click") + " where it goes.");
+        return true;
     }
 
     private void describe(Player player, Session session, String label, Block block) {

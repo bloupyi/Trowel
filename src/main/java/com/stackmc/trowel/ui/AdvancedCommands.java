@@ -69,9 +69,10 @@ final class AdvancedCommands {
                         + "[-s stretch] [-e caps] [-n orientation] [-q quality] [-p tension:bias:continuity] [-w smoothblocks] [-h] [-c]",
                 "A shape swept along the points (//point, or the //poly polygon as a loop). //spline help: shapes and settings.",
                 this::spline, this::completeSpline);
-        c.add("point|points|pt", SPLINES, "//point [here|undo|clear|list|sel|reverse|insert <n>]",
-                "Adds a spline point on the aimed block. Also: sneak + left click with the wand.",
-                this::point, c.args("word:here|undo|clear|list|sel|reverse|insert"));
+        c.add("point|points|pt", SPLINES, "//point [here|undo|clear|list|sel|reverse|insert <n>|move <n>]",
+                "Adds a spline point on the aimed block. Also: sneak + left click with the wand; the same on a point picks it up, "
+                        + "again elsewhere puts it down. move: point n to the aimed block.",
+                this::point, c.args("word:here|undo|clear|list|sel|reverse|insert|move"));
         c.add("catenary|selcatenary", SPLINES, "//catenary <points> [sag] [up|down]",
                 "Replaces the points with a catenary between the first and the last (or both corners).",
                 this::catenary, c.args("n:5|8|12", "n:2|4|8", "word:down|up"));
@@ -532,6 +533,15 @@ final class AdvancedCommands {
             case "reverse", "invert" -> {
                 Collections.reverse(points);
                 Chat.info(player, "Points reversed.");
+            }
+            case "move" -> {
+                int n = Commands.integer(Commands.need(args, 1, "//point move <n>"), 1, Math.max(1, points.size()), "Point");
+                if (points.isEmpty()) {
+                    throw new IllegalArgumentException("No points: //point adds one.");
+                }
+                Block block = c.target(player);
+                points.set(n - 1, block.getLocation());
+                Chat.info(player, "Point " + n + " moved to ", block.getX() + " " + block.getY() + " " + block.getZ());
             }
             case "insert" -> {
                 int at = Commands.integer(Commands.need(args, 1, "//point insert <place>"), 1, points.size() + 1, "Place");
