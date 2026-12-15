@@ -7,10 +7,6 @@ limits:
   # means keeping the previous state of every one of them. The permission
   # trowel.limit.<n> (e.g. trowel.limit.200000) replaces it; the highest one granted wins.
   max-blocks: 50000
-  # Blocks placed per tick, for the whole server: computing happens off the main thread,
-  # placing does not. Running operations share this budget, and it shrinks while the server
-  # is behind (tick time over 30 ms) down to a tenth at 48 ms.
-  blocks-per-tick: 8192
   # Undoable operations kept in memory per player.
   undo-steps: 25
   # Older operations, beyond undo-steps, written to disk (plugins/Trowel/history/) instead of
@@ -25,6 +21,24 @@ limits:
   # freeze the server or fill its memory.
   hard-max-blocks: 5000000
   hard-max-chunks: 16384
+
+performance:
+  # Threads computing operations off the main thread (shapes, noises, erosion...). 0: all the
+  # cores but two. Extra operations wait their turn, the subtitle shows their place in line.
+  compute-threads: 0
+  # Blocks placed per tick. Computing happens off the main thread, placing does not.
+  blocks-per-tick: 8192
+  # true: operations placing at the same time share blocks-per-tick (4 builders: a quarter each).
+  # false: each one gets the whole budget (4 builders: 4 x blocks-per-tick).
+  shared-budget: true
+  # Places fewer blocks per tick while the server is behind (average tick time, in ms).
+  lag-slowdown:
+    enabled: true
+    # Full budget up to this tick time...
+    start-mspt: 30
+    # ...then less and less, down to min-percent of it from this tick time on.
+    full-mspt: 48
+    min-percent: 10
 
 tools:
   # Reach of the wand and brushes, in blocks.

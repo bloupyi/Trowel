@@ -203,6 +203,7 @@ public final class Trowel implements TrowelApi {
     public void reload() {
         settings = TrowelSettings.load(plugin);
         historyDisk.keep(settings.diskUndoSteps());
+        engine.threads(settings.threads());
         if (axiom != null) {
             axiom.reload();
         }
