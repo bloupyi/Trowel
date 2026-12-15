@@ -22,7 +22,7 @@ import java.util.List;
  */
 public final class TrowelItems {
 
-    public enum Kind { WAND, POLYGON, BRUSH, DEBUG }
+    public enum Kind { WAND, POLYGON, BRUSH, DEBUG, NAVIGATION }
 
     private static final NamespacedKey KIND = new NamespacedKey("trowel", "tool");
     private static final NamespacedKey BRUSH = new NamespacedKey("trowel", "brush");
@@ -63,6 +63,20 @@ public final class TrowelItems {
                     plain("Sneak + left click: clear", NamedTextColor.GRAY),
                     plain("Closes by itself; //expand vert for the height", NamedTextColor.DARK_GRAY)));
             meta.getPersistentDataContainer().set(KIND, PersistentDataType.STRING, Kind.POLYGON.name());
+            hide(meta);
+        });
+        return stack;
+    }
+
+    /** The navigation compass, like WorldEdit's: jump to the aimed block, pass through walls. */
+    public ItemStack navigationWand() {
+        ItemStack stack = ItemStack.of(Material.COMPASS);
+        stack.editMeta(meta -> {
+            meta.displayName(plain("Navigation compass", NamedTextColor.AQUA));
+            meta.lore(List.of(
+                    plain("Left click: jump to the aimed block", NamedTextColor.GRAY),
+                    plain("Right click: pass through the wall in front", NamedTextColor.GRAY)));
+            meta.getPersistentDataContainer().set(KIND, PersistentDataType.STRING, Kind.NAVIGATION.name());
             hide(meta);
         });
         return stack;
@@ -131,7 +145,7 @@ public final class TrowelItems {
             lines.add("Mode: " + s.preset());
         }
         if (type.uses(BrushType.Setting.PROFILE)) {
-            lines.add("Shape: " + s.profile());
+            lines.add(type.label(BrushType.Setting.PROFILE) + ": " + s.profile());
         }
         if (type.uses(BrushType.Setting.NOISE)) {
             lines.add("Noise: " + s.noise());

@@ -65,6 +65,8 @@ public final class Brushes {
             case STALACTITE -> new Box(x - r - 1, y - r - s.height() - 2, z - r - 1, x + r + 1,
                     y + r + s.height() + 2, z + r + 1);
             case CRACKS -> Box.around(x, y, z, r + s.height() + 2);
+            case TREE -> new Box(x - s.height(), y - 4, z - s.height(), x + s.height(), y + s.height() * 2 + 2,
+                    z + s.height());
             case SCREE -> new Box(x - 2 * r - 2, y - 2 * r - 12, z - 2 * r - 2, x + 2 * r + 2, y + r + 4, z + 2 * r + 2);
             case EXTRUDE -> Box.around(x, y, z, r + 1).union(Box.around(x + face.getModX() * s.height(),
                     y + face.getModY() * s.height(), z + face.getModZ() * s.height(), r + 1));
@@ -172,6 +174,14 @@ public final class Brushes {
             case STALACTITE -> stalactites(stroke, x, y, z);
             case CRACKS -> cracks(stroke, x, y, z);
             case SCREE -> scree(stroke, x, y, z);
+            case TREE -> {
+                com.stackmc.trowel.engine.Trees.Species species = com.stackmc.trowel.engine.Trees.Species.parse(s.profile());
+                if (species != null && stroke.allowed(x, y, z)) {
+                    com.stackmc.trowel.engine.Trees.place(stroke.changes, stroke.real, species, s.height(),
+                            ThreadLocalRandom.current().nextLong(), x + face.getModX(), y + face.getModY(),
+                            z + face.getModZ());
+                }
+            }
         }
         return stroke.changes;
     }

@@ -19,6 +19,9 @@ public record BrushSettings(BrushType type, int size, int height, int intensity,
 
     /** The shapes this brush knows; the first is the default. */
     public static List<String> profilesFor(BrushType type) {
+        if (type == BrushType.TREE) {
+            return com.stackmc.trowel.engine.Trees.Species.ids();
+        }
         return type == BrushType.FLATTEN ? FLATTEN_MODES : PROFILES;
     }
 
@@ -32,6 +35,7 @@ public record BrushSettings(BrushType type, int size, int height, int intensity,
                     case IVY -> 8;
                     case STALACTITE -> 6;
                     case CRACKS -> 1;
+                    case TREE -> 12;
                     default -> 3;
                 },
                 2,

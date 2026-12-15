@@ -34,6 +34,7 @@ public final class ChangeSet {
     private final Long2ObjectOpenHashMap<Map<String, String>> params = new Long2ObjectOpenHashMap<>();
     private final LongOpenHashSet named = new LongOpenHashSet();
     private final Long2ObjectOpenHashMap<BlockState> tiles = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<org.bukkit.block.Biome> biomes = new Long2ObjectOpenHashMap<>();
     private final java.util.List<EntityCopy> entities = new java.util.ArrayList<>();
     private final java.util.List<EntityCopy.Live> removals = new java.util.ArrayList<>();
     private final Box bounds;
@@ -50,6 +51,14 @@ public final class ChangeSet {
 
     public ChangeSet(Box bounds, int limit) {
         this(bounds, limit, null);
+    }
+
+    private BlockView reading;
+
+    /** The world as the operation found it: {@code ^} patterns read the block they change there. */
+    public ChangeSet reading(BlockView view) {
+        this.reading = view;
+        return this;
     }
 
     /** Publishes progress and stops if the player cancels. */
@@ -81,6 +90,22 @@ public final class ChangeSet {
         if (gate != null && !gate.accept(x, y, z, data)) {
             refused++;
             return;
+        }
+        org.bukkit.block.Biome biome = com.stackmc.trowel.pattern.BiomePattern.of(data);
+        if (biome != null) {
+            biomes.put(Keys.pack(x & ~3, y & ~3, z & ~3), biome);
+            return;
+        }
+        com.stackmc.trowel.pattern.KeepStatePattern keep = com.stackmc.trowel.pattern.KeepStatePattern.of(data);
+        if (keep != null) {
+            BlockData current = blocks.get(Keys.pack(x, y, z));
+            if (current == null && reading != null) {
+                current = reading.get(x, y, z);
+            }
+            data = keep.apply(current);
+            if (data == null) {
+                return;
+            }
         }
         long key = Keys.pack(x, y, z);
         if (blocks.size() >= limit && !blocks.containsKey(key)) {
@@ -151,6 +176,11 @@ public final class ChangeSet {
         removals.add(entity);
     }
 
+    /** Biomes to set, keyed by the lowest corner of each 4x4x4 cell. */
+    public Long2ObjectOpenHashMap<org.bukkit.block.Biome> biomes() {
+        return biomes;
+    }
+
     public java.util.List<EntityCopy> entities() {
         return entities;
     }
@@ -191,6 +221,6 @@ public final class ChangeSet {
     }
 
     public boolean isEmpty() {
-        return blocks.isEmpty() && params.isEmpty() && entities.isEmpty() && removals.isEmpty();
+        return blocks.isEmpty() && params.isEmpty() && biomes.isEmpty() && entities.isEmpty() && removals.isEmpty();
     }
 }

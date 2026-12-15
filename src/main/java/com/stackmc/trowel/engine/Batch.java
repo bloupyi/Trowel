@@ -24,7 +24,7 @@ public final class Batch {
     final UUID world;
     final String stroke;
     final String label;
-    final long createdAt = System.currentTimeMillis();
+    final long createdAt;
     int lastTick;
     final Long2ObjectOpenHashMap<BlockData> before = new Long2ObjectOpenHashMap<>();
     final Long2ObjectOpenHashMap<BlockData> after = new Long2ObjectOpenHashMap<>();
@@ -41,6 +41,11 @@ public final class Batch {
     final Long2ObjectOpenHashMap<Biome> biomesAfter = new Long2ObjectOpenHashMap<>();
 
     Batch(UUID world, String stroke, int tick, String label) {
+        this(world, stroke, tick, label, System.currentTimeMillis());
+    }
+
+    Batch(UUID world, String stroke, int tick, String label, long createdAt) {
+        this.createdAt = createdAt;
         this.world = world;
         this.stroke = stroke;
         this.lastTick = tick;
@@ -97,6 +102,8 @@ public final class Batch {
             tilesAfter.remove(key);
         }
         tilesAfter.putAll(next.tilesAfter);
+        next.biomesBefore.forEach(biomesBefore::putIfAbsent);
+        biomesAfter.putAll(next.biomesAfter);
         lastTick = next.lastTick;
     }
 

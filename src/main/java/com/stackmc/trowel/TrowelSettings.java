@@ -31,13 +31,14 @@ import java.util.List;
  * @param axiomPermissions Axiom permissions granted while the player may build
  * @param downloadPort    port of the schematic download server, 0: off
  * @param downloadUrl     public address of that server, empty: the server's own
+ * @param diskUndoSteps   older undoable operations kept on disk per player, beyond {@code undoSteps}; 0: none
  */
 public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, int sessionKeepMinutes, int maxChunks,
                               int hardMaxBlocks, int hardMaxChunks,
                               int reach, int maxBrushSize, int strokeTicks, Material wandMaterial,
                               boolean axiomEnabled, List<String> axiomPermissions, int axiomProtocolVersion,
                               String axiomUnsupportedVersion, int downloadPort,
-                              String downloadUrl) {
+                              String downloadUrl, int diskUndoSteps) {
 
     public static TrowelSettings load(JavaPlugin plugin) {
         plugin.saveDefaultConfig();
@@ -64,7 +65,8 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
                 clamp(yaml.getInt("axiom.protocol-version", AxiomConstants.API_VERSION), 1, 1000),
                 unsupported(yaml.getString("axiom.unsupported-version", "warn")),
                 clamp(yaml.getInt("download.port", 8125), 0, 65535),
-                yaml.getString("download.url", ""));
+                yaml.getString("download.url", ""),
+                clamp(yaml.getInt("limits.disk-undo-steps", 200), 0, 5000));
     }
 
     /** Raises both limits to {@code hard-max-blocks} and {@code hard-max-chunks}. */

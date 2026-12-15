@@ -80,9 +80,31 @@ public final class Engine {
         });
     }
 
+    /** Once the player is free, runs the brush stroke that waited, if any. */
+    private void afterIdle(Player player, Session session) {
+        if (session.getPendingStroke() == null) {
+            return;
+        }
+        Bukkit.getScheduler().runTask(trowel.plugin(), () -> {
+            Job pending = session.getPendingStroke();
+            if (pending == null || session.isBusy()) {
+                return;
+            }
+            session.setPendingStroke(null);
+            if (player.isOnline() && player.getWorld().equals(pending.world())) {
+                submit(player, pending);
+            }
+        });
+    }
+
     /** Stops computing: operations under way are dropped, nothing they computed is placed. */
     public void shutdown() {
         workers.shutdownNow();
+        placing.clear();
+        if (placer != null) {
+            placer.cancel();
+            placer = null;
+        }
         waiting.clear();
     }
 
@@ -159,6 +181,9 @@ public final class Engine {
         if (session.isBusy()) {
             if (job.stroke() == null) {
                 Chat.error(player, "An operation is already running.");
+            } else {
+                // The latest stroke waits for the running one, instead of being dropped.
+                session.setPendingStroke(job);
             }
             return;
         }
@@ -287,6 +312,7 @@ public final class Engine {
                 Bukkit.getScheduler().runTask(trowel.plugin(), () -> {
                     stop(ticker);
                     session.setBusy(false);
+                    afterIdle(player, session);
                     session.setRunning(null);
                     try {
                         then.accept(result);
@@ -311,6 +337,7 @@ public final class Engine {
      */
     private void abort(Player player, Session session, String label, Throwable e, boolean quiet) {
         session.setBusy(false);
+        afterIdle(player, session);
         session.setRunning(null);
         if (!player.isOnline()) {
             return;
@@ -401,7 +428,7 @@ public final class Engine {
                 long key = Views.chunkKey(cx, cz);
                 loads.add(world.getChunkAtAsync(cx, cz).thenAcceptAsync(chunk -> {
                     if (!progress.cancelled()) {
-                        chunks.put(key, chunk.getChunkSnapshot(false, false, false));
+                        chunks.put(key, chunk.getChunkSnapshot(false, true, false));
                         for (BlockState state : chunk.getTileEntities(block -> box.contains(block.getX(), block.getY(),
                                 block.getZ()), true)) {
                             tiles.put(Keys.pack(state.getX(), state.getY(), state.getZ()), state);
@@ -480,6 +507,16 @@ public final class Engine {
     private void finish(Player player, Session session, Job job, ChangeSet changes, Batch run, boolean cancelled) {
         World world = job.world();
         boolean paramsChanged = writeParams(world, changes, run);
+        if (!cancelled && !changes.biomes().isEmpty()) {
+            changes.biomes().forEach((key, biome) -> {
+                Biome before = world.getBiome(Keys.x(key), Keys.y(key), Keys.z(key));
+                if (!before.equals(biome)) {
+                    run.biomesBefore.put((long) key, before);
+                    run.biomesAfter.put((long) key, biome);
+                }
+            });
+            writeBiomes(world, run.biomesAfter);
+        }
         if (!cancelled) {
             for (EntityCopy entity : changes.entities()) {
                 UUID id = entity.spawn(world);
@@ -496,6 +533,7 @@ public final class Engine {
             }
         }
         session.setBusy(false);
+        afterIdle(player, session);
         session.setRunning(null);
 
         if (run.isEmpty()) {
@@ -588,6 +626,16 @@ public final class Engine {
         return changed;
     }
 
+    /** Keeps the memory history to its size: the oldest undo steps go to disk, the oldest redo steps are dropped. */
+    private void trim(Session session, Deque<Batch> stack) {
+        while (stack.size() > trowel.settings().undoSteps()) {
+            Batch old = stack.removeLast();
+            if (stack == session.getUndo() && session.getOwner() != null) {
+                trowel.historyDisk().push(session.getOwner(), old, false);
+            }
+        }
+    }
+
     private void record(Session session, Batch run) {
         Deque<Batch> undo = session.getUndo();
         Batch top = undo.peek();
@@ -596,9 +644,7 @@ public final class Engine {
             top.absorb(run);
         } else {
             undo.push(run);
-            while (undo.size() > trowel.settings().undoSteps()) {
-                undo.removeLast();
-            }
+            trim(session, undo);
         }
         session.getRedo().clear();
     }
@@ -613,15 +659,57 @@ public final class Engine {
      * @param label    progress shown as a subtitle, or {@code null} to stay quiet
      * @param progress stops placing if the player cancels, or {@code null}
      */
+    /** Below this many blocks, an operation is placed at once when nothing else is placing (brush strokes). */
+    private static final int AT_ONCE = 1024;
+
+    /** Operations placing their blocks, sharing the budget of each tick. */
+    private final java.util.List<Placement> placing = new java.util.ArrayList<>();
+    private BukkitTask placer;
+
+    private final class Placement {
+        final Player player;
+        final World world;
+        final UUID worldId;
+        final LongArrayList keys;
+        final LongFunction<BlockData> wanted;
+        final LongFunction<BlockState> tiles;
+        final Batch record;
+        final String label;
+        final Progress progress;
+        final Runnable done;
+        final Consumer<Throwable> failed;
+        final int[] cursor = {0};
+
+        Placement(Player player, World world, LongArrayList keys, LongFunction<BlockData> wanted,
+                  LongFunction<BlockState> tiles, Batch record, String label, Progress progress, Runnable done,
+                  Consumer<Throwable> failed) {
+            this.player = player;
+            this.world = world;
+            this.worldId = world.getUID();
+            this.keys = keys;
+            this.wanted = wanted;
+            this.tiles = tiles;
+            this.record = record;
+            this.label = label;
+            this.progress = progress;
+            this.done = done;
+            this.failed = failed;
+        }
+    }
+
+    /**
+     * Places the blocks. Every operation goes through one shared line: each tick, the server gives
+     * its block budget ({@code limits.blocks-per-tick}) to all the operations placing, in equal shares,
+     * and lowers it while the server is busy (average tick above 30 ms), down to a tenth past 48 ms.
+     * Several builders placing at once no longer multiply the load.
+     */
     private void write(Player player, World world, LongArrayList keys, LongFunction<BlockData> wanted,
                        LongFunction<BlockState> tiles, Batch record, String label, Progress progress, Runnable done,
                        Consumer<Throwable> failed) {
-        int perTick = trowel.settings().blocksPerTick();
-        int[] cursor = {0};
-        UUID worldId = world.getUID();
-        if (keys.size() <= perTick) {
+        Placement placement = new Placement(player, world, keys, wanted, tiles, record, label, progress, done, failed);
+        if (keys.size() <= Math.min(AT_ONCE, budget()) && placing.isEmpty()) {
             try {
-                writeSome(world, keys, wanted, tiles, record, cursor, perTick);
+                writeSome(world, keys, wanted, tiles, record, placement.cursor, keys.size());
             } catch (Throwable e) {
                 failed.accept(e);
                 return;
@@ -629,36 +717,67 @@ public final class Engine {
             done.run();
             return;
         }
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                try {
-                    if (Bukkit.getWorld(worldId) == null) {
-                        cancel();
-                        failed.accept(new IllegalArgumentException("the world was closed while placing."));
-                        return;
-                    }
-                    if (progress != null && progress.cancelled()) {
-                        cancel();
-                        done.run();
-                        return;
-                    }
-                    writeSome(world, keys, wanted, tiles, record, cursor, perTick);
-                    if (cursor[0] < keys.size()) {
-                        if (label != null && player.isOnline()) {
-                            subtitle(player, label + ": placing " + (100L * cursor[0] / keys.size()) + "% ("
-                                    + Progress.blocks(cursor[0]) + " of " + keys.size() + ")", NamedTextColor.AQUA, 25);
-                        }
-                        return;
-                    }
-                    cancel();
-                    done.run();
-                } catch (Throwable e) {
-                    cancel();
-                    failed.accept(e);
-                }
+        placing.add(placement);
+        if (placer == null) {
+            placer = Bukkit.getScheduler().runTaskTimer(trowel.plugin(), this::placeTick, 0L, 1L);
+        }
+    }
+
+    /** The blocks the server may place this tick, all operations together. */
+    int budget() {
+        return budget(trowel.settings().blocksPerTick(), Bukkit.getAverageTickTime());
+    }
+
+    /** Full budget up to 30 ms a tick, then less and less, a tenth past 48 ms (never below 256). */
+    static int budget(int max, double mspt) {
+        if (mspt <= 30) {
+            return max;
+        }
+        double t = Math.min(1, (mspt - 30) / 18.0);
+        return Math.max(Math.min(max, 256), (int) (max * (1 - 0.9 * t)));
+    }
+
+    private void placeTick() {
+        if (placing.isEmpty()) {
+            if (placer != null) {
+                placer.cancel();
+                placer = null;
             }
-        }.runTaskTimer(trowel.plugin(), 0L, 1L);
+            return;
+        }
+        int budget = budget();
+        boolean slowed = budget < trowel.settings().blocksPerTick();
+        int share = Math.max(64, budget / placing.size());
+        int sharing = placing.size();
+        for (Placement p : new java.util.ArrayList<>(placing)) {
+            try {
+                if (Bukkit.getWorld(p.worldId) == null) {
+                    placing.remove(p);
+                    p.failed.accept(new IllegalArgumentException("the world was closed while placing."));
+                    continue;
+                }
+                if (p.progress != null && p.progress.cancelled()) {
+                    placing.remove(p);
+                    p.done.run();
+                    continue;
+                }
+                writeSome(p.world, p.keys, p.wanted, p.tiles, p.record, p.cursor, share);
+                if (p.cursor[0] < p.keys.size()) {
+                    if (p.label != null && p.player.isOnline()) {
+                        subtitle(p.player, p.label + ": placing " + (100L * p.cursor[0] / p.keys.size()) + "% ("
+                                + Progress.blocks(p.cursor[0]) + " of " + p.keys.size() + ")"
+                                + (sharing > 1 ? ", " + sharing + " placing at once" : "")
+                                + (slowed ? ", slowed: server busy" : ""), NamedTextColor.AQUA, 25);
+                    }
+                    continue;
+                }
+                placing.remove(p);
+                p.done.run();
+            } catch (Throwable e) {
+                placing.remove(p);
+                p.failed.accept(e);
+            }
+        }
     }
 
     /** Blocks that keep data of their own, by type: asked once per type, then remembered. */
@@ -765,6 +884,7 @@ public final class Engine {
         }
         CompletableFuture.allOf(loads.toArray(CompletableFuture[]::new)).whenComplete((done, error) -> onMain(() -> {
             session.setBusy(false);
+            afterIdle(player, session);
             if (error != null || Bukkit.getWorld(world.getUID()) == null) {
                 if (error != null) {
                     trowel.plugin().getLogger().log(Level.WARNING, "Set biome failed", error);
@@ -849,6 +969,22 @@ public final class Engine {
             return;
         }
         Deque<Batch> from = undo ? session.getUndo() : session.getRedo();
+        if (from.isEmpty() && undo && trowel.historyDisk().count(player.getUniqueId()) > 0) {
+            session.setBusy(true);
+            Chat.info(player, "Reading the older history from disk...");
+            trowel.historyDisk().pop(player.getUniqueId(), batch -> {
+                session.setBusy(false);
+                if (batch == null) {
+                    Chat.error(player, "That older operation could not be read back: it is forgotten.");
+                    return;
+                }
+                session.getUndo().addLast(batch);
+                if (player.isOnline()) {
+                    step(player, true, times);
+                }
+            });
+            return;
+        }
         if (from.isEmpty()) {
             Chat.error(player, undo ? "Nothing to undo." : "Nothing to redo.");
             return;
@@ -882,12 +1018,11 @@ public final class Engine {
             writeBiomes(world, undo ? batch.biomesBefore : batch.biomesAfter);
             trowel.host().changed(world, !params.isEmpty());
             session.setBusy(false);
+            afterIdle(player, session);
             session.setRunning(null);
             Deque<Batch> to = undo ? session.getRedo() : session.getUndo();
             to.push(batch);
-            while (to.size() > trowel.settings().undoSteps()) {
-                to.removeLast();
-            }
+            trim(session, to);
             Chat.info(player, label + ": ", batch.size() + " blocks");
             Box bounds = batch.bounds();
             trowel.audit().change(player, undo ? "undo" : "redo", batch.label(), batch.stroke(), world,
@@ -1115,6 +1250,7 @@ public final class Engine {
             writeBiomes(world, part.biomesBefore);
             trowel.host().changed(world, !part.paramsBefore.isEmpty());
             session.setBusy(false);
+            afterIdle(player, session);
             session.setRunning(null);
             session.getRedo().push(part);
             Chat.info(player, part.label + ": ", part.before.isEmpty() && part.paramsBefore.isEmpty()
@@ -1138,5 +1274,10 @@ public final class Engine {
 
     public int undoDepth(Player player) {
         return trowel.session(player).getUndo().size();
+    }
+
+    /** Operations older than the memory history, waiting on disk. */
+    public int diskDepth(Player player) {
+        return trowel.historyDisk().count(player.getUniqueId());
     }
 }

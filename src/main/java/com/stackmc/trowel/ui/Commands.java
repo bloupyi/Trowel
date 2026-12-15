@@ -2,6 +2,7 @@ package com.stackmc.trowel.ui;
 
 import com.stackmc.trowel.Chat;
 import com.stackmc.trowel.Session;
+import com.stackmc.trowel.Suggest;
 import com.stackmc.trowel.Trowel;
 import com.stackmc.trowel.TrowelSettings;
 import com.stackmc.trowel.api.Box;
@@ -126,6 +127,7 @@ public final class Commands {
     }
 
     private final LibraryCommands library;
+    private WorldCommands world;
     /** Set by {@link #region}: the polygon the operation the command submits must stay in. */
     private Mask clip;
 
@@ -207,6 +209,15 @@ public final class Commands {
 
     // ---------------------------------------------------------------- relaying
 
+    /** The navigation compass: left click //jumpto, right click //thru. */
+    public void navigate(Player player, boolean through) {
+        if (through) {
+            world.thru(player);
+        } else {
+            world.jumpto(player);
+        }
+    }
+
     public boolean has(String action) {
         return resolve(action) != null;
     }
@@ -227,7 +238,22 @@ public final class Commands {
     public void dispatch(Player player, String name, String[] args) {
         Action action = resolve(name);
         if (action == null) {
-            Chat.error(player, "Unknown action: " + name + ". //help for the list.");
+            List<String> known = new ArrayList<>(actions.keySet());
+            known.addAll(aliases.keySet());
+            String best = Suggest.closest(name.replaceFirst("^/+", ""), known);
+            if (best == null) {
+                Chat.error(player, "Unknown action: " + name + ". //help for the list.");
+            } else {
+                String line = "//" + best + (args.length == 0 ? "" : " " + String.join(" ", args));
+                player.sendMessage(Component.text("Trowel ", NamedTextColor.DARK_AQUA)
+                        .append(Component.text("> ", NamedTextColor.DARK_GRAY))
+                        .append(Component.text("Unknown action: " + name + ". Did you mean ", NamedTextColor.RED))
+                        .append(Component.text("//" + best, NamedTextColor.GOLD)
+                                .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(line))
+                                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                        Component.text(line, NamedTextColor.GRAY))))
+                        .append(Component.text("?", NamedTextColor.RED)));
+            }
             return;
         }
         if (!Set.of("help", "axiom", "palettes", "functions", "cancel", "schem", "pattern", "mask", "formula", "coedit",
@@ -391,7 +417,7 @@ public final class Commands {
             World world = p.getWorld();
             Region shape = trowel.session(p).region(world);
             trowel.engine().submit(p, Engine.Job.of("Move", world, box.union(moved),
-                    RegionOps.move(box, shape, o[0], o[1], o[2])).unprotected().then(count -> {
+                    RegionOps.move(box, shape, sourceMask(p), o[0], o[1], o[2])).unprotected().then(count -> {
                 trowel.session(p).translate(world, o[0], o[1], o[2]);
                 trowel.hud().showSelection(p);
             }));
@@ -404,7 +430,7 @@ public final class Commands {
             int[] d = direction(p, rest.length > 1 ? rest[1] : null);
             Box end = box.shift(d[0] * box.width() * count, d[1] * box.height() * count, d[2] * box.depth() * count);
             trowel.engine().submit(p, Engine.Job.of("Stack", p.getWorld(), box.union(end),
-                    RegionOps.stack(box, trowel.session(p).region(p.getWorld()), count, d[0], d[1], d[2],
+                    RegionOps.stack(box, trowel.session(p).region(p.getWorld()), sourceMask(p), count, d[0], d[1], d[2],
                             flags.contains("a"))).unprotected());
         }, args("n:3", "dir", "flag:-a"));
         add("typereplace|trep", REGION, "//typereplace <from> <to>", "oak to spruce: changes wood type keeping the shapes.",
@@ -442,9 +468,9 @@ public final class Commands {
         add("hcone", SHAPES, "//hcone <pattern> <radius> <height>", "A hollow cone.",
                 (p, a) -> cone(p, a, true), args("pattern", "n:5", "n:10"));
 
-        add("noise|noisegen", NOISE, "//noise <pattern|palette> <noise> <scale> [threshold %] [-a]",
-                "Fills where the noise exceeds the threshold; a palette spreads over the noise value. -a: air only.",
-                this::noise, args("pattern", "noisespec", "n:4|8|16|32", "n:40|55|65|75", "flag:-a"));
+        add("noise|noisegen", NOISE, "//noise <pattern|palette> <noise> <scale> [threshold %] [-k]",
+                "Fills where the noise exceeds the threshold; a palette spreads over the noise value. -k: keeps the existing blocks, fills only air.",
+                this::noise, args("pattern", "noisespec", "n:4|8|16|32", "n:40|55|65|75", "flag:-k"));
         add("carve", NOISE, "//carve <noise> <scale> [threshold %]",
                 "Carves the selection where the noise exceeds the threshold: caves, holes, sponge.",
                 this::carve, args("noisespec", "n:4|8|16|32", "n:50|60|70"));
@@ -587,10 +613,25 @@ public final class Commands {
             Transform flip = d[0] != 0 ? Transform.FLIP_X : d[2] != 0 ? Transform.FLIP_Z : Transform.FLIP_Y;
             transformClipboard(p, flip, "Flipped.");
         }, args("dir"));
-        add("clearclipboard", CLIPBOARD, "//clearclipboard", "Clears the clipboard.", (p, a) -> {
-            trowel.session(p).setClipboard(null);
+        add("clearclipboard", CLIPBOARD, "//clearclipboard", "Clears the clipboard (it stays in //clipboard list).", (p, a) -> {
+            trowel.session(p).takeClipboard(null);
             Chat.info(p, "Clipboard cleared.");
         }, null);
+        add("clipboard|clipboards|cb", CLIPBOARD, "//clipboard [list | use <n|name> | save <name> | drop <n|name>]",
+                "Several clipboards: the " + Session.CLIPBOARD_HISTORY + " previous copies and the ones you named; use one again, name the current one, drop one.",
+                this::clipboards, (p, a) -> {
+                    if (a.length == 1) {
+                        return filter(List.of("list", "use", "save", "drop"), a[0]);
+                    }
+                    if (a.length == 2 && (a[0].equalsIgnoreCase("use") || a[0].equalsIgnoreCase("drop"))) {
+                        List<String> names = new ArrayList<>(trowel.session(p).getNamedClipboards().keySet());
+                        for (int i = 1; i <= trowel.session(p).getClipboardHistory().size(); i++) {
+                            names.add(String.valueOf(i));
+                        }
+                        return filter(names, a[1]);
+                    }
+                    return List.of();
+                });
 
         add("undo", HISTORY, "//undo [n] | only <n> | sel [n] | brush",
                 "Undoes the latest operations; only <n> the n-th alone, sel inside the selection, brush the last gesture of the brush in hand.",
@@ -631,6 +672,21 @@ public final class Commands {
             session.setGlobalMask(raw);
             Chat.info(p, "Global mask: ", raw);
         }, args("mask"));
+        add("gsmask|sourcemask|smask", SETTINGS, "//gsmask [mask]",
+                "Source mask: //copy, //cut, //move and //stack only take the blocks it selects; without an argument, it is removed.",
+                (p, a) -> {
+                    Session session = trowel.session(p);
+                    if (a.length == 0) {
+                        session.setSourceMask(null);
+                        Chat.info(p, "Source mask removed.");
+                        return;
+                    }
+                    String raw = join(a, 0);
+                    mask(p, raw);
+                    session.setSourceMask(raw);
+                    Chat.info(p, "Source mask: ", raw);
+                    Chat.hint(p, "//copy, //cut, //move and //stack only take what it selects. //gsmask alone removes it.");
+                }, args("mask"));
         add("markers", SETTINGS, "//markers [protect|edit]", "Protects markers from fills and brushes.",
                 (p, a) -> {
                     Session session = trowel.session(p);
@@ -679,7 +735,8 @@ public final class Commands {
                 }, args("word:show|share", "word:on|off"));
         add("menu|tools", SETTINGS, "//menu", "Every operation, in a window (also on the G key).",
                 (p, a) -> trowel.dialogs().openHub(p), null);
-        add("help", SETTINGS, "//help", "This help.", (p, a) -> help(p), null);
+        add("help", SETTINGS, "//help [category|command]", "This help: the categories, one category, or one command.",
+                this::help, (p, a) -> a.length == 1 ? filter(helpTopics(), a[0]) : List.of());
         add("reload", SETTINGS, "/trowel reload", "Reads config.yml again (" + RELOAD_PERMISSION + ").", (p, a) -> {
             if (!p.hasPermission(RELOAD_PERMISSION)) {
                 throw new IllegalArgumentException("You are not allowed to reload Trowel.");
@@ -709,6 +766,8 @@ public final class Commands {
         new AdvancedCommands(trowel, this).define();
         new SculptCommands(trowel, this).define();
         new ToolCommands(trowel, this).define();
+        world = new WorldCommands(trowel, this);
+        world.define();
         library.define();
     }
 
@@ -907,7 +966,7 @@ public final class Commands {
     private void noise(Player player, String[] args) {
         Set<String> flags = flags(args);
         String[] rest = plain(args);
-        String usage = "//noise <pattern|palette> <noise> <scale> [threshold %] [-a]";
+        String usage = "//noise <pattern|palette> <noise> <scale> [threshold %] [-k]";
         Box box = region(player);
         String material = need(rest, 0, usage);
         double scale = integer(need(rest, 2, usage), 1, 256, "Scale");
@@ -921,7 +980,7 @@ public final class Commands {
             com.stackmc.trowel.pattern.Palette palette = palette(player, material);
             fill = (x, y, z, v) -> palette.size() == 1 ? palette.get(0) : palette.value(v);
         }
-        run(player, "Noise", box, Generators.noiseFill(box, fill, spec, threshold, flags.contains("a")));
+        run(player, "Noise", box, Generators.noiseFill(box, fill, spec, threshold, flags.contains("k")));
     }
 
     private void carve(Player player, String[] args) {
@@ -1125,14 +1184,15 @@ public final class Commands {
         }
         World world = player.getWorld();
         Block origin = feet(player);
+        Mask source = sourceMask(player);
         trowel.engine().read(player, world, box, cut ? "Cut" : "Copy",
-                context -> Clipboard.copy(context, box, shape, world.getUID(), origin.getX(), origin.getY(),
+                context -> Clipboard.copy(context, box, shape, source, world.getUID(), origin.getX(), origin.getY(),
                         origin.getZ()),
                 copied -> {
                     java.util.List<EntityCopy.Live> live = entities ? EntityCopy.capture(world, box, shape)
                             : java.util.List.of();
                     Clipboard clipboard = entities ? copied.withEntities(live) : copied;
-                    trowel.session(player).setClipboard(clipboard);
+                    trowel.session(player).takeClipboard(clipboard);
                     String markers = clipboard.markerCount() > 0
                             ? ", " + clipboard.markerCount() + " marker(s) with settings" : "";
                     String taken = entities ? ", " + live.size() + " entit" + (live.size() > 1 ? "ies" : "y") : "";
@@ -1140,7 +1200,8 @@ public final class Commands {
                     trowel.hud().flash(player, world, box);
                     if (cut) {
                         org.bukkit.block.data.BlockData air = trowel.air();
-                        Engine.Compute clear = RegionOps.set(box, (x, y, z) -> air);
+                        Engine.Compute clear = source == null ? RegionOps.set(box, (x, y, z) -> air)
+                                : RegionOps.replace(box, source, (x, y, z) -> air);
                         trowel.engine().submit(player, Engine.Job.of("Cut", world, box, context -> {
                             com.stackmc.trowel.engine.ChangeSet changes = clear.run(context);
                             live.forEach(changes::remove);
@@ -1148,6 +1209,79 @@ public final class Commands {
                         }).unprotected().clip(regionMask(shape)));
                     }
                 });
+    }
+
+    private void clipboards(Player player, String[] args) {
+        Session session = trowel.session(player);
+        String sub = args.length == 0 ? "list" : args[0].toLowerCase(Locale.ROOT);
+        switch (sub) {
+            case "list" -> {
+                Chat.info(player, "Current: ", session.getClipboard() == null ? "empty" : session.getClipboard().size());
+                int i = 1;
+                for (Clipboard previous : session.getClipboardHistory()) {
+                    player.sendMessage(Component.text("  " + i + ": " + previous.size(), NamedTextColor.GOLD)
+                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//clipboard use " + i))
+                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                    Component.text("Click: make it the clipboard", NamedTextColor.GRAY))));
+                    i++;
+                }
+                session.getNamedClipboards().forEach((name, named) -> player.sendMessage(
+                        Component.text("  " + name + ": " + named.size(), NamedTextColor.AQUA)
+                                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//clipboard use " + name))
+                                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                        Component.text("Click: make it the clipboard", NamedTextColor.GRAY)))));
+                if (session.getClipboardHistory().isEmpty() && session.getNamedClipboards().isEmpty()) {
+                    Chat.hint(player, "Each //copy keeps the previous clipboard here; //clipboard save <name> names the current one.");
+                }
+            }
+            case "use" -> {
+                String which = need(args, 1, "//clipboard use <n|name>").toLowerCase(Locale.ROOT);
+                Clipboard chosen = session.getNamedClipboards().get(which);
+                if (chosen == null && which.matches("\\d+")) {
+                    int n = Integer.parseInt(which);
+                    List<Clipboard> list = new ArrayList<>(session.getClipboardHistory());
+                    if (n >= 1 && n <= list.size()) {
+                        chosen = list.get(n - 1);
+                        session.getClipboardHistory().remove(chosen);
+                    }
+                }
+                if (chosen == null) {
+                    throw new IllegalArgumentException("No clipboard '" + which + "': //clipboard list.");
+                }
+                session.takeClipboard(chosen);
+                Chat.info(player, "Clipboard: ", chosen.size());
+            }
+            case "save", "name" -> {
+                String name = need(args, 1, "//clipboard save <name>").toLowerCase(Locale.ROOT);
+                if (!name.matches("[a-z][a-z0-9_-]{0,31}")) {
+                    throw new IllegalArgumentException("Name: letters, digits, - and _, starting with a letter.");
+                }
+                if (session.getClipboard() == null) {
+                    throw new IllegalArgumentException("Empty clipboard: //copy first.");
+                }
+                if (!session.getNamedClipboards().containsKey(name) && session.getNamedClipboards().size() >= 10) {
+                    throw new IllegalArgumentException("10 named clipboards at most: //clipboard drop one.");
+                }
+                session.getNamedClipboards().put(name, session.getClipboard());
+                Chat.info(player, "Clipboard kept as ", name);
+                Chat.hint(player, "For this session only; //schem save to share it or keep it after a restart.");
+            }
+            case "drop", "delete" -> {
+                String which = need(args, 1, "//clipboard drop <n|name>").toLowerCase(Locale.ROOT);
+                if (session.getNamedClipboards().remove(which) != null) {
+                    Chat.info(player, "Dropped ", which);
+                    return;
+                }
+                List<Clipboard> list = new ArrayList<>(session.getClipboardHistory());
+                if (which.matches("\\d+") && Integer.parseInt(which) >= 1 && Integer.parseInt(which) <= list.size()) {
+                    session.getClipboardHistory().remove(list.get(Integer.parseInt(which) - 1));
+                    Chat.info(player, "Dropped ", which);
+                    return;
+                }
+                throw new IllegalArgumentException("No clipboard '" + which + "': //clipboard list.");
+            }
+            default -> throw new IllegalArgumentException("//clipboard [list | use <n|name> | save <name> | drop <n|name>]");
+        }
     }
 
     private void paste(Player player, String[] args) {
@@ -1317,19 +1451,105 @@ public final class Commands {
     // -------------------------------------------------------------------- help
 
     public void help(Player player) {
-        Chat.info(player, "Commands: click a line to type it.");
-        String category = null;
+        help(player, new String[0]);
+    }
+
+    /** {@code //help}: the categories; {@code //help <category>}: its commands; {@code //help <command>}: one command. */
+    public void help(Player player, String[] args) {
+        List<String> categories = new ArrayList<>();
         for (Action action : actions.values()) {
-            if (!action.category().equals(category)) {
-                category = action.category();
-                player.sendMessage(Component.text(category, NamedTextColor.DARK_AQUA));
+            if (!categories.contains(action.category())) {
+                categories.add(action.category());
             }
-            player.sendMessage(Chat.suggest(action.usage().split(" \\| ")[0], action.description()));
         }
-        player.sendMessage(Component.text(PATTERN_HELP, NamedTextColor.GRAY));
-        player.sendMessage(Component.text(MASK_HELP, NamedTextColor.GRAY));
-        player.sendMessage(Component.text(NOISE_HELP, NamedTextColor.GRAY));
-        player.sendMessage(Component.text("G (quick actions) or //menu: everything in a window.", NamedTextColor.GRAY));
+        if (args.length == 0) {
+            Chat.info(player, "Help: click a category, or //help <command>.");
+            for (String category : categories) {
+                long count = actions.values().stream().filter(a -> a.category().equals(category)).count();
+                player.sendMessage(Component.text("  " + category, NamedTextColor.GOLD)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//help " + slug(category)))
+                        .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                Component.text("Click: its " + count + " commands", NamedTextColor.GRAY)))
+                        .append(Component.text(" (" + count + ")", NamedTextColor.DARK_GRAY)));
+            }
+            for (String topic : List.of("patterns", "masks", "noises")) {
+                player.sendMessage(Component.text("  " + topic, NamedTextColor.YELLOW)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//help " + topic)));
+            }
+            player.sendMessage(Component.text("G (quick actions) or //menu: everything in a window.", NamedTextColor.GRAY));
+            return;
+        }
+        String wanted = String.join(" ", args).toLowerCase(Locale.ROOT);
+        switch (wanted) {
+            case "patterns", "pattern" -> {
+                player.sendMessage(Component.text(PATTERN_HELP, NamedTextColor.GRAY));
+                return;
+            }
+            case "masks", "mask" -> {
+                player.sendMessage(Component.text(MASK_HELP, NamedTextColor.GRAY));
+                return;
+            }
+            case "noises" -> {
+                player.sendMessage(Component.text(NOISE_HELP, NamedTextColor.GRAY));
+                return;
+            }
+            default -> {
+            }
+        }
+        for (String category : categories) {
+            if (slug(category).equals(slug(wanted))) {
+                player.sendMessage(Component.text(category, NamedTextColor.DARK_AQUA));
+                for (Action action : actions.values()) {
+                    if (action.category().equals(category)) {
+                        player.sendMessage(Chat.suggest(action.usage().split(" \\| ")[0], action.description()));
+                    }
+                }
+                player.sendMessage(Component.text("  < all categories", NamedTextColor.DARK_GRAY)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//help")));
+                return;
+            }
+        }
+        Action action = resolve(args[0]);
+        if (action != null) {
+            player.sendMessage(Component.text("//" + action.name(), NamedTextColor.GOLD)
+                    .append(Component.text("  " + action.category(), NamedTextColor.DARK_GRAY)
+                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//help " + slug(action.category())))));
+            player.sendMessage(Component.text("  " + action.description(), NamedTextColor.GRAY));
+            for (String usage : action.usage().split(" \\| ")) {
+                player.sendMessage(Chat.suggest(usage.startsWith("/") ? usage : "//" + action.name() + " " + usage, ""));
+            }
+            List<String> others = aliases.entrySet().stream().filter(e -> e.getValue().equals(action.name()))
+                    .map(e -> "//" + e.getKey()).sorted().toList();
+            if (!others.isEmpty()) {
+                Chat.hint(player, "Also: " + String.join(", ", others));
+            }
+            if (action.name().equals("noise")) {
+                player.sendMessage(Component.text(NOISE_HELP, NamedTextColor.GRAY));
+            }
+            return;
+        }
+        List<String> known = new ArrayList<>(actions.keySet());
+        known.addAll(aliases.keySet());
+        categories.forEach(category -> known.add(slug(category)));
+        Chat.error(player, "No command or category '" + wanted + "'." + Suggest.hint(wanted, known) + " //help for the list.");
+    }
+
+    /** {@code Selection: operations} becomes {@code selection-operations}. */
+    static String slug(String category) {
+        return category.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+    }
+
+    List<String> helpTopics() {
+        List<String> out = new ArrayList<>();
+        for (Action action : actions.values()) {
+            String slug = slug(action.category());
+            if (!out.contains(slug)) {
+                out.add(slug);
+            }
+        }
+        out.addAll(List.of("patterns", "masks", "noises"));
+        out.addAll(actions.keySet());
+        return out;
     }
 
     // ------------------------------------------------------------------- tools
@@ -1548,6 +1768,12 @@ public final class Commands {
     com.stackmc.trowel.pattern.Palette palette(Player player, String raw) {
         return com.stackmc.trowel.pattern.Palette.parse(Patterns.expand(trowel.palettes().expand(player.getUniqueId(),
                 raw), player), trowel.host().markers());
+    }
+
+    /** The //gsmask of this player, parsed, or {@code null}. */
+    Mask sourceMask(Player player) {
+        String raw = trowel.session(player).getSourceMask();
+        return raw == null ? null : Masks.parse(trowel.expandMask(player.getUniqueId(), raw), trowel.host().markers());
     }
 
     Mask mask(Player player, String raw) {

@@ -102,9 +102,19 @@ public final class Patterns {
         }
         String text = raw.trim();
         String lower = text.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("^")) {
+            return KeepStatePattern.parse(text.substring(1));
+        }
+        if (lower.startsWith("$")) {
+            return new BiomePattern(Lookups.biome(text.substring(1)));
+        }
         Special special = Special.read(text);
         if (special != null) {
             return special(special, context);
+        }
+        Pattern tag = tag(lower);
+        if (tag != null) {
+            return tag;
         }
         if (lower.equals("#clipboard") || lower.equals("#copy")) {
             return clipboard(context, "0,0,0");
@@ -121,6 +131,36 @@ public final class Patterns {
                     + String.join(", ", SPECIALS.values()));
         }
         return weighted(text, context.markers());
+    }
+
+    /** {@code #logs}, {@code #tag:logs}, {@code #minecraft:logs}: a block of the tag, at random. */
+    private static Pattern tag(String lower) {
+        if (!lower.startsWith("#") || lower.startsWith("##") || lower.contains("[")) {
+            return null;
+        }
+        boolean explicit = lower.startsWith("#tag:");
+        String name = explicit ? lower.substring(5) : lower.substring(1);
+        int colon = name.indexOf(':');
+        if (!explicit && colon > 0 && !name.startsWith("minecraft:")) {
+            return null;
+        }
+        if (!explicit && (name.equals("hand") || name.equals("hotbar") || name.equals("aim")
+                || name.equals("clipboard") || name.equals("copy"))) {
+            return null;
+        }
+        java.util.Set<Material> types = Lookups.tag(name);
+        if (types == null) {
+            if (explicit) {
+                throw new IllegalArgumentException("Unknown block tag: " + name + "."
+                        + com.stackmc.trowel.Suggest.hint(name, Lookups.tagNames()));
+            }
+            return null;
+        }
+        List<BlockData> blocks = new ArrayList<>();
+        for (Material type : types) {
+            blocks.add(type.createBlockData());
+        }
+        return (x, y, z) -> blocks.get(ThreadLocalRandom.current().nextInt(blocks.size()));
     }
 
     /** {@code #noise:[type:]scale:blocks}, {@code #voronoi:6:...}, {@code #cracks:6:...}, {@code #marble:8:...}. */
@@ -332,7 +372,7 @@ public final class Patterns {
         int state = lower.indexOf('[');
         Material material = Material.matchMaterial(state < 0 ? lower : lower.substring(0, state));
         if (material == null || !material.isBlock()) {
-            throw new IllegalArgumentException("Unknown block: " + name);
+            throw new IllegalArgumentException("Unknown block: " + name + "." + com.stackmc.trowel.Suggest.block(name));
         }
         return material.createBlockData();
     }

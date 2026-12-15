@@ -231,7 +231,7 @@ public final class SchematicLibrary {
     }
 
     /** A block's own data (sign text, chest content...) as the bytes of an item carrying it, or {@code null}. */
-    private static byte[] encode(BlockState state) {
+    public static byte[] encode(BlockState state) {
         try {
             Material item = state.getBlockData().getPlacementMaterial();
             if (item == null || !item.isItem() || item.isAir()) {
@@ -247,7 +247,7 @@ public final class SchematicLibrary {
         }
     }
 
-    private static BlockState decode(byte[] bytes) {
+    public static BlockState decode(byte[] bytes) {
         try {
             return ItemStack.deserializeBytes(bytes).getItemMeta() instanceof BlockStateMeta meta && meta.hasBlockState()
                     ? meta.getBlockState() : null;

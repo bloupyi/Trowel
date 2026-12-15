@@ -21,6 +21,11 @@ public interface BlockView {
     }
 
     /** A real marker, placed as one: not a block that merely has its material. */
+    /** The biome there, or {@code null} when this view does not know biomes. */
+    default org.bukkit.block.Biome biome(int x, int y, int z) {
+        return null;
+    }
+
     default boolean marker(int x, int y, int z) {
         return false;
     }

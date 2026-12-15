@@ -42,16 +42,25 @@ public record EntityCopy(double x, double y, double z, float yaw, float pitch, i
                     || (region != null && !region.contains(at.getBlockX(), at.getBlockY(), at.getBlockZ()))) {
                 continue;
             }
-            byte[] data;
-            try {
-                data = Bukkit.getUnsafe().serializeEntity(entity);
-            } catch (RuntimeException notSaved) {
-                continue;
+            Live live = live(entity);
+            if (live != null) {
+                out.add(live);
             }
-            out.add(new Live(entity.getUniqueId(), new EntityCopy(at.getX(), at.getY(), at.getZ(), at.getYaw(),
-                    at.getPitch(), IDENTITY, data)));
         }
         return out;
+    }
+
+    /** This entity as it is now, or {@code null} if it cannot be saved. Main thread. */
+    public static Live live(Entity entity) {
+        Location at = entity.getLocation();
+        byte[] data;
+        try {
+            data = Bukkit.getUnsafe().serializeEntity(entity);
+        } catch (RuntimeException notSaved) {
+            return null;
+        }
+        return new Live(entity.getUniqueId(), new EntityCopy(at.getX(), at.getY(), at.getZ(), at.getYaw(),
+                at.getPitch(), IDENTITY, data));
     }
 
     /** Puts it in the world; its id, or {@code null} if the server refused it. Main thread. */

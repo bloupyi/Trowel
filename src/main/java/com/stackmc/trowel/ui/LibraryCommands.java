@@ -131,7 +131,7 @@ final class LibraryCommands {
                             copied -> {
                                 Clipboard clipboard = entities
                                         ? copied.withEntities(EntityCopy.capture(world, selection, shape)) : copied;
-                                trowel.session(player).setClipboard(clipboard);
+                                trowel.session(player).takeClipboard(clipboard);
                                 store.accept(clipboard);
                             });
                     return;
@@ -150,7 +150,7 @@ final class LibraryCommands {
                 }
                 Chat.info(player, "Loading ", entry.name() + "...");
                 library.load(entry.name(), clipboard -> {
-                    trowel.session(player).setClipboard(clipboard);
+                    trowel.session(player).takeClipboard(clipboard);
                     Chat.info(player, "Clipboard: ", entry.name() + " (" + clipboard.size() + ")");
                     Chat.hint(player, "//paste to place it, //rotate and //flip to turn it.");
                 }, error -> Chat.error(player, "Loading: " + error));
@@ -296,7 +296,7 @@ final class LibraryCommands {
                     Chat.error(player, "Import: " + error);
                     return;
                 }
-                trowel.session(player).setClipboard(clipboard);
+                trowel.session(player).takeClipboard(clipboard);
                 String entities = clipboard.entities().isEmpty() ? "" : ", " + clipboard.entities().size() + " entities";
                 Chat.info(player, "Imported: ", name + " " + clipboard.size() + entities + " (also in your clipboard)");
                 info(player, library.find(name));
@@ -472,8 +472,10 @@ final class LibraryCommands {
 
     private void history(Player player, String[] args) {
         List<Batch> list = trowel.engine().history(player);
+        int onDisk = trowel.engine().diskDepth(player);
         if (list.isEmpty()) {
-            Chat.info(player, "The history is empty.");
+            Chat.info(player, onDisk == 0 ? "The history is empty."
+                    : "Nothing in memory; " + onDisk + " older operation(s) on disk: //undo brings them back one by one.");
             return;
         }
         int page = args.length > 0 ? Commands.integer(args[0], 1, 100, "Page") : 1;
@@ -500,6 +502,9 @@ final class LibraryCommands {
         if (page < pages) {
             player.sendMessage(Component.text("  next page", NamedTextColor.AQUA)
                     .clickEvent(ClickEvent.runCommand("/trowel history " + (page + 1))));
+        }
+        if (onDisk > 0) {
+            Chat.hint(player, onDisk + " older operation(s) on disk: //undo reaches them once these are undone.");
         }
         Chat.hint(player, "//undo sel [n]: only inside the selection. //undo brush: the last gesture of the brush in hand.");
     }

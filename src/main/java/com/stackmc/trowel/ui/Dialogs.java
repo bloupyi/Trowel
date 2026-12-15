@@ -676,7 +676,7 @@ public final class Dialogs implements Listener {
                 .toggle("air", "Only in air", false);
         screen.run("Fill by noise", "//noise: rocks, islands, veins, clouds", in -> "noise " + in.pattern() + " "
                         + in.text("kind", "fractal") + " " + in.number("scale", 8) + " " + in.number("threshold", 55)
-                        + (in.bool("air") ? " -a" : ""))
+                        + (in.bool("air") ? " -k" : ""))
                 .run("Carve by noise", "//carve: caves, holes", in -> "carve " + in.text("kind", "fractal") + " "
                         + in.number("scale", 8) + " " + in.number("threshold", 55))
                 .run("Texture what exists", "//replace #existing with a noise pattern", in -> "replace #existing #noise:"
@@ -944,7 +944,9 @@ public final class Dialogs implements Listener {
             screen.choice("preset", type.label(BrushType.Setting.PRESET), same(BrushSettings.PRESETS), current.preset());
         }
         if (type.uses(BrushType.Setting.PROFILE)) {
-            List<String[]> shapes = type == BrushType.FLATTEN
+            List<String[]> shapes = type == BrushType.TREE
+                    ? com.stackmc.trowel.engine.Trees.Species.ids().stream().map(id -> new String[]{id, id}).toList()
+                    : type == BrushType.FLATTEN
                     ? List.of(new String[]{"both", "Fill and cut"}, new String[]{"fill", "Fill only"},
                     new String[]{"cut", "Cut only"})
                     : List.of(new String[]{"dome", "Dome"}, new String[]{"cone", "Cone"},

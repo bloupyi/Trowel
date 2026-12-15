@@ -68,6 +68,8 @@ public final class Trowel implements TrowelApi {
     /** When each player left: their session is kept a while, so a reconnect keeps history and clipboard. */
     private final Map<UUID, Long> departed = new HashMap<>();
     private BukkitTask sweeper;
+    private com.stackmc.trowel.engine.HistoryDisk historyDisk;
+    private com.stackmc.trowel.ui.Cui cui;
 
     private TrowelSettings settings;
     private BlockTransforms transforms;
@@ -115,6 +117,7 @@ public final class Trowel implements TrowelApi {
         audit = new AuditLog(plugin.getDataFolder().toPath().resolve("audit"), java.time.ZoneId.systemDefault(),
                 plugin.getLogger());
         engine = new Engine(this);
+        historyDisk = new com.stackmc.trowel.engine.HistoryDisk(plugin, settings.diskUndoSteps());
         items = new TrowelItems(this);
         hud = new Hud(this);
         dialogs = new Dialogs(this);
@@ -130,8 +133,11 @@ public final class Trowel implements TrowelApi {
 
         listeners = List.of(new ToolListener(this), dialogs, paletteEditor, new NoPhysics(this));
         listeners.forEach(listener -> plugin.getServer().getPluginManager().registerEvents(listener, plugin));
+        com.stackmc.trowel.engine.Trees.prepare();
         commands.register();
         hud.start();
+        cui = new com.stackmc.trowel.ui.Cui(this);
+        cui.start();
         noclip = new NoClip(this);
         noclip.start();
         sweeper = plugin.getServer().getScheduler().runTaskTimer(plugin, this::sweep, 1200L, 1200L);
@@ -163,6 +169,9 @@ public final class Trowel implements TrowelApi {
         if (hud != null) {
             hud.stop();
         }
+        if (cui != null) {
+            cui.stop();
+        }
         if (noclip != null) {
             noclip.stop();
         }
@@ -174,6 +183,10 @@ public final class Trowel implements TrowelApi {
         }
         if (engine != null) {
             engine.shutdown();
+        }
+        if (historyDisk != null) {
+            sessions.values().forEach(session -> spill(session, true));
+            historyDisk.close();
         }
         if (audit != null) {
             audit.close();
@@ -189,6 +202,7 @@ public final class Trowel implements TrowelApi {
     @Override
     public void reload() {
         settings = TrowelSettings.load(plugin);
+        historyDisk.keep(settings.diskUndoSteps());
         if (axiom != null) {
             axiom.reload();
         }
@@ -196,7 +210,27 @@ public final class Trowel implements TrowelApi {
     }
 
     public Session session(Player player) {
-        return sessions.computeIfAbsent(player.getUniqueId(), id -> new Session());
+        return sessions.computeIfAbsent(player.getUniqueId(), id -> {
+            Session session = new Session();
+            session.setOwner(id);
+            return session;
+        });
+    }
+
+    public com.stackmc.trowel.engine.HistoryDisk historyDisk() {
+        return historyDisk;
+    }
+
+    /** Writes the session's undo history to disk, oldest first, before the session is dropped. */
+    private void spill(Session session, boolean now) {
+        if (session.getOwner() == null) {
+            return;
+        }
+        var it = session.getUndo().descendingIterator();
+        while (it.hasNext()) {
+            historyDisk.push(session.getOwner(), it.next(), now);
+        }
+        session.getUndo().clear();
     }
 
     /** The session if it already exists: the display does not create one for every online player. */
@@ -218,6 +252,7 @@ public final class Trowel implements TrowelApi {
             session.getRunning().cancel();
         }
         if (settings.sessionKeepMinutes() == 0 && session != null && !session.isBusy()) {
+            spill(session, false);
             sessions.remove(player.getUniqueId());
         } else {
             departed.put(player.getUniqueId(), System.currentTimeMillis());
@@ -240,7 +275,10 @@ public final class Trowel implements TrowelApi {
             if (now - entry.getValue() < keep || (session != null && session.isBusy())) {
                 return false;
             }
-            sessions.remove(entry.getKey());
+            Session gone = sessions.remove(entry.getKey());
+            if (gone != null) {
+                spill(gone, false);
+            }
             return true;
         });
     }

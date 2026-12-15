@@ -53,7 +53,7 @@ final class AdvancedCommands {
     static final String EXPRESSIONS = "Expressions and generation";
 
     private static final Set<Character> VALUE_FLAGS = Set.of('p', 'q', 'r', 's', 't', 'n', 'e', 'm', 'i', 'x', 'w');
-    private static final Set<Character> BOOL_FLAGS = Set.of('h', 'c', 'z', 'o', 'a');
+    private static final Set<Character> BOOL_FLAGS = Set.of('h', 'c', 'z', 'o', 'i');
     private static final java.util.regex.Pattern RADII = java.util.regex.Pattern.compile("^[0-9.]+(?::[0-9.]+)?(?:,[0-9.]+(?::[0-9.]+)?)*$");
 
     private final Trowel trowel;
@@ -69,9 +69,10 @@ final class AdvancedCommands {
                         + "[-s stretch] [-e caps] [-n orientation] [-q quality] [-p tension:bias:continuity] [-w smoothblocks] [-h] [-c]",
                 "A shape swept along the points (//point, or the //poly polygon as a loop). //spline help: shapes and settings.",
                 this::spline, this::completeSpline);
-        c.add("point|points|pt", SPLINES, "//point [here|undo|clear|list|sel|reverse|insert <n>]",
-                "Adds a spline point on the aimed block. Also: sneak + left click with the wand.",
-                this::point, c.args("word:here|undo|clear|list|sel|reverse|insert"));
+        c.add("point|points|pt", SPLINES, "//point [here|undo|clear|list|sel|reverse|insert <n>|move <n>]",
+                "Adds a spline point on the aimed block. Also: sneak + left click with the wand; the same on a point picks it up, "
+                        + "again elsewhere puts it down. move: point n to the aimed block.",
+                this::point, c.args("word:here|undo|clear|list|sel|reverse|insert|move"));
         c.add("catenary|selcatenary", SPLINES, "//catenary <points> [sag] [up|down]",
                 "Replaces the points with a catenary between the first and the last (or both corners).",
                 this::catenary, c.args("n:5|8|12", "n:2|4|8", "word:down|up"));
@@ -269,7 +270,7 @@ final class AdvancedCommands {
 
         Sweep.Fill fill;
         if (shape.equals("clipboard")) {
-            fill = clipboardFill(clipboard, clipHalfW, clipHalfH, bools.contains('z'), bools.contains('a'));
+            fill = clipboardFill(clipboard, clipHalfW, clipHalfH, bools.contains('z'), bools.contains('i'));
         } else if (section.valued() && !(material.startsWith("#") && !material.startsWith("##"))) {
             Palette palette = c.palette(player, material);
             boolean integer = bools.contains('o');
@@ -362,7 +363,7 @@ final class AdvancedCommands {
         player.sendMessage(Component.text("  Advanced: ", NamedTextColor.DARK_AQUA)
                 .append(Component.text("noise <palette> [radii] [noise] [depth] [-i expression], ", NamedTextColor.GOLD))
                 .append(Component.text("expr <palette> [radii] <expression> [-z] [-o] [-x reach], ", NamedTextColor.GOLD))
-                .append(Component.text("clipboard [radii] [-z] [-a]", NamedTextColor.GOLD)));
+                .append(Component.text("clipboard [radii] [-z] [-i]", NamedTextColor.GOLD)));
         Chat.hint(player, "Radii: 5, or 1,12 (grows), 1,12,1, 1,0.2:12,1 (keyframes).");
         Chat.hint(player, "-w Slabs|SlabsAndStairs|Panes|Layers: shaping blocks on the surface, like ezEdits smoothblocks.");
         Chat.hint(player, "-t twist (degrees per diameter), -r roll or start,end, -s stretch, -e flat|soft|spike|round|cube, "
@@ -413,7 +414,7 @@ final class AdvancedCommands {
             }
         }
         if (last.startsWith("-")) {
-            return Commands.filter(List.of("-t", "-r", "-s", "-e", "-n", "-q", "-p", "-h", "-c", "-m", "-z", "-o", "-a",
+            return Commands.filter(List.of("-t", "-r", "-s", "-e", "-n", "-q", "-p", "-h", "-c", "-m", "-z", "-o", "-i",
                     "-i", "-x"), last);
         }
         String shape = null;
@@ -532,6 +533,15 @@ final class AdvancedCommands {
             case "reverse", "invert" -> {
                 Collections.reverse(points);
                 Chat.info(player, "Points reversed.");
+            }
+            case "move" -> {
+                int n = Commands.integer(Commands.need(args, 1, "//point move <n>"), 1, Math.max(1, points.size()), "Point");
+                if (points.isEmpty()) {
+                    throw new IllegalArgumentException("No points: //point adds one.");
+                }
+                Block block = c.target(player);
+                points.set(n - 1, block.getLocation());
+                Chat.info(player, "Point " + n + " moved to ", block.getX() + " " + block.getY() + " " + block.getZ());
             }
             case "insert" -> {
                 int at = Commands.integer(Commands.need(args, 1, "//point insert <place>"), 1, points.size() + 1, "Place");

@@ -7,11 +7,15 @@ limits:
   # means keeping the previous state of every one of them. The permission
   # trowel.limit.<n> (e.g. trowel.limit.200000) replaces it; the highest one granted wins.
   max-blocks: 50000
-  # Blocks placed per tick. Computing happens off the main thread, placing does
-  # not: it is spread out so the server never freezes.
+  # Blocks placed per tick, for the whole server: computing happens off the main thread,
+  # placing does not. Running operations share this budget, and it shrinks while the server
+  # is behind (tick time over 30 ms) down to a tenth at 48 ms.
   blocks-per-tick: 8192
-  # Undoable operations kept per player.
+  # Undoable operations kept in memory per player.
   undo-steps: 25
+  # Older operations, beyond undo-steps, written to disk (plugins/Trowel/history/) instead of
+  # forgotten: //undo keeps going back through them, even after a restart. 0: none.
+  disk-undo-steps: 200
   # Minutes a player's history, clipboard and selection are kept after they disconnect: they
   # find them again if they come back in time. 0 drops them at once.
   session-keep-minutes: 15

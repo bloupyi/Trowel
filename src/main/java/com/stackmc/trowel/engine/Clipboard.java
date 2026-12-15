@@ -104,6 +104,12 @@ public final class Clipboard {
      */
     public static Clipboard copy(EditContext context, Box box, Region shape, UUID world, int originX, int originY,
                                  int originZ) {
+        return copy(context, box, shape, null, world, originX, originY, originZ);
+    }
+
+    /** Only the blocks the source mask selects, when it is not {@code null} (//gsmask). */
+    public static Clipboard copy(EditContext context, Box box, Region shape, com.stackmc.trowel.pattern.Mask source,
+                                 UUID world, int originX, int originY, int originZ) {
         Long2ObjectOpenHashMap<BlockData> cells = new Long2ObjectOpenHashMap<>();
         Long2ObjectOpenHashMap<Map<String, String>> params = new Long2ObjectOpenHashMap<>();
         Long2ObjectOpenHashMap<BlockState> tiles = new Long2ObjectOpenHashMap<>();
@@ -111,6 +117,9 @@ public final class Clipboard {
             for (int y = box.minY(); y <= box.maxY(); y++) {
                 for (int z = box.minZ(); z <= box.maxZ(); z++) {
                     if (shape != null && !shape.contains(x, y, z)) {
+                        continue;
+                    }
+                    if (source != null && !source.test(x, y, z, context.view())) {
                         continue;
                     }
                     long relative = Keys.pack(x - originX, y - originY, z - originZ);

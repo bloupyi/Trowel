@@ -31,7 +31,7 @@ public record EditContext(BlockView view, Long2ObjectMap<Map<String, String>> pa
 
     /** An empty batch that drops what leaves the area or the filter rejects, and stops at the limit. */
     public ChangeSet changes() {
-        return new ChangeSet(bounds, limit, gate).track(progress);
+        return new ChangeSet(bounds, limit, gate).track(progress).reading(view);
     }
 
     /** The view for relief algorithms: markers are air there. Masks see everything. */
