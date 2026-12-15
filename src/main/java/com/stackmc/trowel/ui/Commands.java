@@ -613,10 +613,25 @@ public final class Commands {
             Transform flip = d[0] != 0 ? Transform.FLIP_X : d[2] != 0 ? Transform.FLIP_Z : Transform.FLIP_Y;
             transformClipboard(p, flip, "Flipped.");
         }, args("dir"));
-        add("clearclipboard", CLIPBOARD, "//clearclipboard", "Clears the clipboard.", (p, a) -> {
-            trowel.session(p).setClipboard(null);
+        add("clearclipboard", CLIPBOARD, "//clearclipboard", "Clears the clipboard (it stays in //clipboard list).", (p, a) -> {
+            trowel.session(p).takeClipboard(null);
             Chat.info(p, "Clipboard cleared.");
         }, null);
+        add("clipboard|clipboards|cb", CLIPBOARD, "//clipboard [list | use <n|name> | save <name> | drop <n|name>]",
+                "Several clipboards: the " + Session.CLIPBOARD_HISTORY + " previous copies and the ones you named; use one again, name the current one, drop one.",
+                this::clipboards, (p, a) -> {
+                    if (a.length == 1) {
+                        return filter(List.of("list", "use", "save", "drop"), a[0]);
+                    }
+                    if (a.length == 2 && (a[0].equalsIgnoreCase("use") || a[0].equalsIgnoreCase("drop"))) {
+                        List<String> names = new ArrayList<>(trowel.session(p).getNamedClipboards().keySet());
+                        for (int i = 1; i <= trowel.session(p).getClipboardHistory().size(); i++) {
+                            names.add(String.valueOf(i));
+                        }
+                        return filter(names, a[1]);
+                    }
+                    return List.of();
+                });
 
         add("undo", HISTORY, "//undo [n] | only <n> | sel [n] | brush",
                 "Undoes the latest operations; only <n> the n-th alone, sel inside the selection, brush the last gesture of the brush in hand.",
@@ -1177,7 +1192,7 @@ public final class Commands {
                     java.util.List<EntityCopy.Live> live = entities ? EntityCopy.capture(world, box, shape)
                             : java.util.List.of();
                     Clipboard clipboard = entities ? copied.withEntities(live) : copied;
-                    trowel.session(player).setClipboard(clipboard);
+                    trowel.session(player).takeClipboard(clipboard);
                     String markers = clipboard.markerCount() > 0
                             ? ", " + clipboard.markerCount() + " marker(s) with settings" : "";
                     String taken = entities ? ", " + live.size() + " entit" + (live.size() > 1 ? "ies" : "y") : "";
@@ -1194,6 +1209,79 @@ public final class Commands {
                         }).unprotected().clip(regionMask(shape)));
                     }
                 });
+    }
+
+    private void clipboards(Player player, String[] args) {
+        Session session = trowel.session(player);
+        String sub = args.length == 0 ? "list" : args[0].toLowerCase(Locale.ROOT);
+        switch (sub) {
+            case "list" -> {
+                Chat.info(player, "Current: ", session.getClipboard() == null ? "empty" : session.getClipboard().size());
+                int i = 1;
+                for (Clipboard previous : session.getClipboardHistory()) {
+                    player.sendMessage(Component.text("  " + i + ": " + previous.size(), NamedTextColor.GOLD)
+                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//clipboard use " + i))
+                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                    Component.text("Click: make it the clipboard", NamedTextColor.GRAY))));
+                    i++;
+                }
+                session.getNamedClipboards().forEach((name, named) -> player.sendMessage(
+                        Component.text("  " + name + ": " + named.size(), NamedTextColor.AQUA)
+                                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("//clipboard use " + name))
+                                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                                        Component.text("Click: make it the clipboard", NamedTextColor.GRAY)))));
+                if (session.getClipboardHistory().isEmpty() && session.getNamedClipboards().isEmpty()) {
+                    Chat.hint(player, "Each //copy keeps the previous clipboard here; //clipboard save <name> names the current one.");
+                }
+            }
+            case "use" -> {
+                String which = need(args, 1, "//clipboard use <n|name>").toLowerCase(Locale.ROOT);
+                Clipboard chosen = session.getNamedClipboards().get(which);
+                if (chosen == null && which.matches("\\d+")) {
+                    int n = Integer.parseInt(which);
+                    List<Clipboard> list = new ArrayList<>(session.getClipboardHistory());
+                    if (n >= 1 && n <= list.size()) {
+                        chosen = list.get(n - 1);
+                        session.getClipboardHistory().remove(chosen);
+                    }
+                }
+                if (chosen == null) {
+                    throw new IllegalArgumentException("No clipboard '" + which + "': //clipboard list.");
+                }
+                session.takeClipboard(chosen);
+                Chat.info(player, "Clipboard: ", chosen.size());
+            }
+            case "save", "name" -> {
+                String name = need(args, 1, "//clipboard save <name>").toLowerCase(Locale.ROOT);
+                if (!name.matches("[a-z][a-z0-9_-]{0,31}")) {
+                    throw new IllegalArgumentException("Name: letters, digits, - and _, starting with a letter.");
+                }
+                if (session.getClipboard() == null) {
+                    throw new IllegalArgumentException("Empty clipboard: //copy first.");
+                }
+                if (!session.getNamedClipboards().containsKey(name) && session.getNamedClipboards().size() >= 10) {
+                    throw new IllegalArgumentException("10 named clipboards at most: //clipboard drop one.");
+                }
+                session.getNamedClipboards().put(name, session.getClipboard());
+                Chat.info(player, "Clipboard kept as ", name);
+                Chat.hint(player, "For this session only; //schem save to share it or keep it after a restart.");
+            }
+            case "drop", "delete" -> {
+                String which = need(args, 1, "//clipboard drop <n|name>").toLowerCase(Locale.ROOT);
+                if (session.getNamedClipboards().remove(which) != null) {
+                    Chat.info(player, "Dropped ", which);
+                    return;
+                }
+                List<Clipboard> list = new ArrayList<>(session.getClipboardHistory());
+                if (which.matches("\\d+") && Integer.parseInt(which) >= 1 && Integer.parseInt(which) <= list.size()) {
+                    session.getClipboardHistory().remove(list.get(Integer.parseInt(which) - 1));
+                    Chat.info(player, "Dropped ", which);
+                    return;
+                }
+                throw new IllegalArgumentException("No clipboard '" + which + "': //clipboard list.");
+            }
+            default -> throw new IllegalArgumentException("//clipboard [list | use <n|name> | save <name> | drop <n|name>]");
+        }
     }
 
     private void paste(Player player, String[] args) {

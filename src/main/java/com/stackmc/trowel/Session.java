@@ -29,6 +29,10 @@ public final class Session {
     private final Deque<Batch> undo = new ArrayDeque<>();
     private final Deque<Batch> redo = new ArrayDeque<>();
     private Clipboard clipboard;
+    /** The clipboards before the current one, newest first (//clipboard). */
+    private final Deque<Clipboard> clipboardHistory = new ArrayDeque<>();
+    /** Clipboards kept under a name for the session (//clipboard save). */
+    private final java.util.Map<String, Clipboard> namedClipboards = new java.util.LinkedHashMap<>();
     /**
      * //rotate always turns the clipboard as it was before the first rotation, by the total angle:
      * free angles are approximate, and turning an already turned copy would add the errors up.
@@ -462,5 +466,19 @@ public final class Session {
         if (index < 0 || index >= size) {
             throw new IllegalArgumentException("That point no longer exists.");
         }
+    }
+
+    public static final int CLIPBOARD_HISTORY = 8;
+
+    /** A new clipboard from //copy, //cut or the library: the current one goes into the history. */
+    public void takeClipboard(Clipboard next) {
+        if (clipboard != null && clipboard != next) {
+            clipboardHistory.remove(clipboard);
+            clipboardHistory.push(clipboard);
+            while (clipboardHistory.size() > CLIPBOARD_HISTORY) {
+                clipboardHistory.removeLast();
+            }
+        }
+        clipboard = next;
     }
 }
