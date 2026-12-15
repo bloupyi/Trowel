@@ -69,6 +69,7 @@ public final class Trowel implements TrowelApi {
     private final Map<UUID, Long> departed = new HashMap<>();
     private BukkitTask sweeper;
     private com.stackmc.trowel.engine.HistoryDisk historyDisk;
+    private com.stackmc.trowel.ui.Cui cui;
 
     private TrowelSettings settings;
     private BlockTransforms transforms;
@@ -135,6 +136,8 @@ public final class Trowel implements TrowelApi {
         com.stackmc.trowel.engine.Trees.prepare();
         commands.register();
         hud.start();
+        cui = new com.stackmc.trowel.ui.Cui(this);
+        cui.start();
         noclip = new NoClip(this);
         noclip.start();
         sweeper = plugin.getServer().getScheduler().runTaskTimer(plugin, this::sweep, 1200L, 1200L);
@@ -165,6 +168,9 @@ public final class Trowel implements TrowelApi {
     public void disable() {
         if (hud != null) {
             hud.stop();
+        }
+        if (cui != null) {
+            cui.stop();
         }
         if (noclip != null) {
             noclip.stop();
