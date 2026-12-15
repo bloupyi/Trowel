@@ -1815,16 +1815,24 @@ public final class Commands {
         return new int[]{facing.getModX(), 0, facing.getModZ()};
     }
 
-    private static double[] radii(String raw, int count) {
+    /** Beyond this the bounds pass hard-max-chunks anyway; max-blocks and max-chunks are the real limits. */
+    static final int MAX_RADIUS = 1024;
+
+    static double[] radii(String raw, int count) {
         String[] parts = raw.split(",");
         double[] out = new double[count];
         for (int i = 0; i < count; i++) {
             String part = parts[Math.min(i, parts.length - 1)];
+            double value;
             try {
-                out[i] = Math.max(0, Math.min(64, Double.parseDouble(part.trim())));
+                value = Double.parseDouble(part.trim());
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException("Invalid radius: " + raw);
             }
+            if (!(value >= 0 && value <= MAX_RADIUS)) {
+                throw new IllegalArgumentException("Radius: between 0 and " + MAX_RADIUS + ".");
+            }
+            out[i] = value;
         }
         if (parts.length == 2 && count == 3) {
             out[2] = out[0];

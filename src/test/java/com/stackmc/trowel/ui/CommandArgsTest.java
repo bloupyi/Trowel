@@ -30,6 +30,20 @@ class CommandArgsTest {
     }
 
     @Test
+    @DisplayName("Shape radii past 64 are kept, not silently cut to 64")
+    void radii() {
+        assertArrayEquals(new double[]{100, 200}, Commands.radii("100,200", 2));
+        assertArrayEquals(new double[]{150, 150}, Commands.radii("150", 2));
+        assertArrayEquals(new double[]{8, 4, 8}, Commands.radii("8,4", 3));
+        IllegalArgumentException range = assertThrows(IllegalArgumentException.class,
+                () -> Commands.radii("100,2000", 2));
+        assertEquals("Radius: between 0 and 1024.", range.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Commands.radii("-1", 1));
+        assertThrows(IllegalArgumentException.class, () -> Commands.radii("NaN", 1));
+        assertThrows(IllegalArgumentException.class, () -> Commands.radii("abc", 1));
+    }
+
+    @Test
     @DisplayName("Speed levels go from vanilla at 1 to Bukkit's maximum at 10")
     void speeds() {
         assertEquals(0.1f, Commands.speed("1", 0.1f), 1e-6);
