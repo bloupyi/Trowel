@@ -7,8 +7,9 @@ limits:
   # means keeping the previous state of every one of them. The permission
   # trowel.limit.<n> (e.g. trowel.limit.200000) replaces it; the highest one granted wins.
   max-blocks: 50000
-  # Blocks placed per tick. Computing happens off the main thread, placing does
-  # not: it is spread out so the server never freezes.
+  # Blocks placed per tick, for the whole server: computing happens off the main thread,
+  # placing does not. Running operations share this budget, and it shrinks while the server
+  # is behind (tick time over 30 ms) down to a tenth at 48 ms.
   blocks-per-tick: 8192
   # Undoable operations kept in memory per player.
   undo-steps: 25

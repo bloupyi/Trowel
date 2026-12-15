@@ -38,8 +38,9 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `limits.max-blocks` | 50000 | Blocks a single operation may change |
-| `limits.blocks-per-tick` | 8192 | Blocks placed per tick |
-| `limits.undo-steps` | 25 | Undoable operations kept per player |
+| `limits.blocks-per-tick` | 8192 | Blocks placed per tick for the whole server, shared by the running operations; less while the server is behind |
+| `limits.undo-steps` | 25 | Undoable operations kept in memory per player |
+| `limits.disk-undo-steps` | 200 | Older operations kept on disk per player (`history/`), still undoable after a restart, 0: none |
 | `limits.session-keep-minutes` | 15 | Minutes a player's history, clipboard and selection are kept after they disconnect, 0: dropped at once |
 | `limits.max-chunks` | 1024 | Chunks an operation may read |
 | `limits.hard-max-blocks` | 5000000 | Blocks no permission goes past, bypass included |
@@ -79,7 +80,8 @@ Where a host plugin governs a world, it decides on top of this permission (see b
 ### Data
 
 `plugins/Trowel/` holds `palettes/`, `patterns/`, `masks/`, `formulas/` (one file per player),
-`schematics/` (the shared library), `import/` (files for `//schem import`) and `axiom/` (see
+`schematics/` (the shared library), `import/` (files for `//schem import`), `history/` (the older
+undo history, one folder per player) and `axiom/` (see
 [Axiom](#axiom)). When Trowel first starts next to a Celeste install that still
 has the old embedded data (`truelle.yml`, `truelle-palettes/`...), it copies it over once.
 
@@ -116,7 +118,9 @@ made with the Axiom mod are not in it (Axiom logs them to CoreProtect when it is
 ## 1. Getting started
 
 - **G key** (quick actions) or `//menu`: every operation in windows, by category.
-- `//help`: every command, clickable. `/trowel <action>` works too (`/trowel set stone`).
+- `//help`: the categories, clickable; `//help <category>` its commands, `//help <command>` its
+  usage, `//help patterns|masks|noises` the syntax. A mistyped command or block gets a
+  "Did you mean ...?". `/trowel <action>` works too (`/trowel set stone`).
 - **Completion** (Tab) suggests everything: blocks and their states, palettes, noises, shapes, flags.
 
 First steps:
@@ -196,6 +200,9 @@ by commas, like `north,up` or `ne,down`. `//stack` then offsets each copy by the
 | `checkpoint` | A host marker by name (when the host plugin provides markers): it becomes a real marker |
 | `#hand`, `#hotbar`, `#aim` | The held block, your hotbar (weighted by amounts), the aimed block |
 | `##magma` | A ready-made palette, at random |
+| `#logs`, `#minecraft:flowers` | A block tag: a random block of it |
+| `^oak_stairs`, `^[waterlogged=false]` | Keeps the state of the block in place (facing, half...): only the type or the given properties change |
+| `$desert`, `$minecraft:cherry_grove` | Sets the biome (blocks stay); `60%$plains,40%$forest` mixes |
 
 ### Palettes: blocks in an order
 
@@ -290,9 +297,13 @@ Several terms separated by spaces or `&` must all be true. `!` negates.
 | `#noise[noise][threshold]`, `#cracks[8][50]` | Where the noise exceeds the threshold (or covers 50%) |
 | `#palette[palette]`, `#color[red][30]` | The blocks of a palette; of a color |
 | `#ygradient[60][90]`, `#ambient[4]`, `%30`, `#random[30]` | Random height gradient; surrounded by air; random |
+| `#logs`, `#tag[leaves]`, `oak_log,#flowers` | A block tag, alone or in a list |
+| `$desert`, `#biome[desert]` | Blocks in that biome |
 | `=x*x+z*z<100` | An expression (it takes the whole end of the mask) |
 
 `//gmask <mask>` applies a mask to every operation; `//gmask` alone removes it.
+`//gsmask <mask>` (source mask) limits what `//copy`, `//cut`, `//move` and `//stack` take;
+`//gsmask` alone removes it.
 
 ---
 
@@ -363,6 +374,8 @@ at its height; without a polygon either, it goes from corner 1 to corner 2.
 |---------|--------|
 | `//point` / `//point here` | Adds the aimed block / your feet |
 | `//point undo`, `//point clear`, `//point list` | Removes the last, clears all, lists |
+| `//point move <n>` | Moves the n-th point to the aimed block |
+| Wand, sneak + left click | Picks up the nearest spline or loft point, the next sneak + left click puts it down (polygon wand: sneak + right click for polygon and convex points) |
 | `//point sel`, `//point reverse`, `//point insert <n>` | Both corners become the points; reverse; insert |
 | `//catenary <points> [sag] [up\|down]` | Replaces the points with a catenary (or an arch with `up`) between the first and last point, or both corners |
 
@@ -497,7 +510,7 @@ With a palette, the value (0 to 1) picks the block:
 |---------|--------|
 | `//terrain <relief\|noise> [scale] [strength %] [layers]` | The selection becomes terrain: hills, mountains, plains, dunes, mesa, islands, craters, canyons, volcanoes, valleys, warped, or any noise used as a heightmap: `simplex`, `manhattan`, `chebyshev`, `euclidean`, `fractal`, `ridged`, `billow`, `cellular(cd:man,cr:edge)`, `simplex(ft:ridged,fo:6,s:42)`... Layers: top, under, deep, for example `grass_block\|dirt\|stone`. Alias: `//terragen` |
 | `//heightmap <palette> <noise> [scale] [height %]` | A relief drawn from a noise, painted bottom to top |
-| `//noise <pattern\|palette> <noise> <scale> [threshold %] [-a]` | Rocks, islands, clouds where the noise exceeds the threshold |
+| `//noise <pattern\|palette> <noise> <scale> [threshold %] [-k]` | Rocks, islands, clouds where the noise exceeds the threshold; `-k` keeps what is there (fills air only) |
 | `//carve <noise> <scale> [threshold %]` | Carves: caves, holes |
 | `//roughen <noise> [scale] [amplitude]` | Makes a relief less smooth |
 | `//erode [drops per column] [deposit]` | Hydraulic erosion: water drops run down the relief, dig gullies and ravines and leave their sediment at the foot of the slopes (with the `deposit` pattern, like `gravel` or `sand`, or the same terrain). 3 drops per column by default, up to 20; works on the height of each column, so overhangs are not eroded |
@@ -574,6 +587,14 @@ Settings: `radius:3`, `brightness:0.1`, `contrast:0.5`, `dir:0.3,-1,0.2`, `inter
 | `//removeabove [radius] [height]`, `//removebelow [radius] [depth]` | Clears above your head, below your feet |
 | `//up <height>` | Goes up that many blocks and stands on a glass block (placed only over air), like WorldEdit |
 | `//debugstick` | A debug stick that works without op or creative (see below) |
+| `//tree <species> [height] [seed]` | Grows a tree at your feet: oak, birch, spruce, pine, jungle, acacia, dark_oak, cherry, willow, palm, mangrove, dead. Same seed, same tree |
+| `//forestgen <species[,species...]\|mix> [density %] [height]` | A forest on the ground of the selection, trees spaced by their size. Alias `//forest` |
+| `//drain <radius> [-w]` | Removes water and lava around you; `-w` also dries waterlogged blocks |
+| `//fixwater <radius>`, `//fixlava <radius>` | Flowing water (lava) around you becomes still |
+| `//remove <kind> <radius>` | Removes entities: `items`, `arrows`, `xp`, `boats`, `minecarts`, `tnt`, `falling`, `armorstands`, `frames`, `paintings`, `displays`, `all` (never players or tamed animals) |
+| `//butcher [radius] [-a] [-p]` | Removes mobs (32 blocks); `-a` also animals, `-p` also named and tamed ones |
+
+`//remove` and `//butcher` go into the history: `//undo` brings the entities back.
 
 **The debug stick** (`//debugstick`) changes a block's state like the vanilla one, but Trowel handles it,
 so it only needs `trowel.use`: left click picks the property, right click gives it the next value,
@@ -595,7 +616,7 @@ Roof, road, river and dashes follow the spline points.
 | `//dashes <pattern> <dash> <gap> [width] [-d]` | Dotted line |
 | `//smear <distance> [direction] [-r]` | Stretches the selection like a trail |
 | `//revolve <copies> [start] [end] [height] [-r]` | Copies in a crown or a spiral around you; `-r` turns the other way |
-| `//resize <scale> [-a]` | Enlarges or shrinks the selection |
+| `//resize <scale> [-i]` | Enlarges or shrinks the selection; `-i` also writes its air |
 | `//colorreplace <color> <color> [-b] [-g]` | Changes a color (wool, concrete, terracotta, glass...) |
 | `//shadow <pattern>` | Paints the shadow the build casts, seen from you |
 | `//smoothsnow [smoothness] [mask] [pattern] [thickness] [-o]` | Smooth layered snow; `-o` only on the mask |
@@ -603,6 +624,20 @@ Roof, road, river and dashes follow the spline points.
 | `//spiralstairs <pattern> <radius> <height> [turns] [core]` | Spiral staircase |
 | `//text <pattern> <size> <text>`, `//font [font]` | Writes in blocks on the aimed block |
 | `//loft frame`, `//loft point`, `//loft remove`, `//loft clear`, `//loft set <pattern>` | Surface stretched between frames of points (hulls, vaults): new frame, add the aimed block, remove the last point, clear, place. `-o` outlines, `-c` closes, `-d` goes down, `-p` faceted |
+
+---
+
+### Navigation
+
+| Command | Effect |
+|---------|--------|
+| `//jumpto` | Teleports onto the aimed block, from afar. Alias `//j` |
+| `//thru` | Passes through the wall in front of you (or the floor, the ceiling) |
+| `//ascend [levels]`, `//descend [levels]` | Next floor above, below |
+| `//ceil [clearance]` | Up under the ceiling, on a glass block |
+| `//navwand` | The compass: left click `//jumpto`, right click `//thru` |
+
+Teleports stay inside the buildable area.
 
 ---
 
@@ -614,6 +649,7 @@ Roof, road, river and dashes follow the spline points.
 | `//paste [-a] [-o] [-s]` | Pastes at your feet; `-a` without air, `-o` at the original place, `-s` selects |
 | `//rotate <degrees> [-r]`, `//flip [direction]` | Rotates the clipboard by any angle (40, 77...), flips (marker settings too); fences, panes and walls reconnect after a free angle, computed off the main thread; `-r` raw, without polishing details |
 | `//clearclipboard` | Empties the clipboard |
+| `//clipboard [list]`, `//clipboard use <n\|name>`, `//clipboard save <name>`, `//clipboard drop <n\|name>` | The 8 previous copies stay at hand, and up to 10 named ones: list, take one back, name the current one, drop one. Alias `//cb` |
 | `//move <n> [direction]` | Moves the selection and its content (only the shape of a round, polygon or convex selection, which follows); `me` moves it exactly where you look, at any angle (the look direction times `n`, rounded to whole blocks) |
 | `//stack <count> [direction] [-a]` | Repeats the selection (its shape); `-a` without air |
 
@@ -674,6 +710,11 @@ A brush is an item that keeps its settings. `//brushes` (or the Brushes window) 
 | Cracks | Cracks winding over the surface, carved (`air`) or repainted, to the chosen depth |
 | Scree | Stones rolling down slopes and piling up at the bottom |
 | Loft | Right click adds the aimed block to the loft frame, sneak opens a new frame; left click to stretch the surface |
+| Tree | A tree of the chosen species where you aim; the size is its height |
+
+Brushes aim through grass, flowers and other plants you can walk through, onto the ground under
+them. A stroke made while an operation is still running waits for it and runs right after, instead
+of being dropped.
 
 `//brush <type> [radius] [pattern]` gives a brush; `//brush size|mask|pattern|type <value>` tunes
 the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
@@ -684,7 +725,7 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
 
 | Command | Effect |
 |---------|--------|
-| `//undo [n]`, `//redo [n]` | Undoes, redoes (marker settings included) |
+| `//undo [n]`, `//redo [n]` | Undoes, redoes (marker settings included); past the memory history, the older operations come back from disk |
 | `//history [page]` | The latest operations: [up to here] or [only this one], on click |
 | `//undo only <n>` | Undoes only the n-th; blocks touched since then stay as they are |
 | `//undo sel [n]` | Undoes the last n operations, but only inside the selection |
@@ -708,9 +749,21 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
   reason is in chat, nothing is placed, and you can start again right away.
 - Nothing is placed **outside the buildable area** set by the host plugin; the number of dropped
   blocks is reported.
+- **Placing is shared**: every running operation places in the same line, the
+  `limits.blocks-per-tick` budget split between them, and the budget shrinks while the server is
+  behind (over 30 ms a tick). The subtitle says when several place at once or when it slowed down.
+- **History**: the last `limits.undo-steps` operations stay in memory, older ones go to disk
+  (`limits.disk-undo-steps`), and the history of a player who left goes there too: `//undo`
+  reads it back, even after a restart. `//history` says how many wait on disk.
 - An operation has a **block limit** (`limits.max-blocks`, 50,000 by default, or
   `trowel.limit.<n>`); `/trowel limits` shows yours.
 - **Markers** are never overwritten, unless after `//markers edit`.
+
+### WorldEditCUI
+
+Players with the WorldEditCUI mod see their Trowel selection drawn by it: box, polygon, cylinder
+and sphere (a convex selection shows as its box). Nothing to set up; when WorldEdit or FAWE is
+installed, Trowel leaves the channel to them.
 
 ### Axiom
 
@@ -774,11 +827,14 @@ Textures     //texture <type> <mask> <palette>
 Arceon       //roof  //road  //river  //revolve  //resize  //shadow  //text  //loft
 Brushes      //brushes  //brush <type>
 History      //undo [n|only n|sel|brush]  //redo  //history  //cancel
-Decor        //vines  //moss  //fill  //up  //debugstick
+Decor        //vines  //moss  //fill  //up  //debugstick  //tree  //forestgen
+Cleanup      //drain  //fixwater  //fixlava  //remove  //butcher
+Navigation   //jumpto  //thru  //ascend  //descend  //ceil  //navwand
+Clipboards   //clipboard list|use|save|drop  //gsmask
 Moving       //noclip  //physics  //flyspeed <1-10|reset>  //walkspeed <1-10|reset>
 Library      //schem save|load|list|download|upload (admin)  //pattern save  //mask save  (@name)  //formula save ($name)  //palette edit
 Admin        /trowel limits  /trowel reload
-Help         //help  //spline help  //texture help  //palette list  G key
+Help         //help [category|command]  //spline help  //texture help  //palette list  G key
 ```
 
 ---
