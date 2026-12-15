@@ -626,6 +626,16 @@ public final class Engine {
         return changed;
     }
 
+    /** Keeps the memory history to its size: the oldest undo steps go to disk, the oldest redo steps are dropped. */
+    private void trim(Session session, Deque<Batch> stack) {
+        while (stack.size() > trowel.settings().undoSteps()) {
+            Batch old = stack.removeLast();
+            if (stack == session.getUndo() && session.getOwner() != null) {
+                trowel.historyDisk().push(session.getOwner(), old, false);
+            }
+        }
+    }
+
     private void record(Session session, Batch run) {
         Deque<Batch> undo = session.getUndo();
         Batch top = undo.peek();
@@ -634,9 +644,7 @@ public final class Engine {
             top.absorb(run);
         } else {
             undo.push(run);
-            while (undo.size() > trowel.settings().undoSteps()) {
-                undo.removeLast();
-            }
+            trim(session, undo);
         }
         session.getRedo().clear();
     }
@@ -961,6 +969,22 @@ public final class Engine {
             return;
         }
         Deque<Batch> from = undo ? session.getUndo() : session.getRedo();
+        if (from.isEmpty() && undo && trowel.historyDisk().count(player.getUniqueId()) > 0) {
+            session.setBusy(true);
+            Chat.info(player, "Reading the older history from disk...");
+            trowel.historyDisk().pop(player.getUniqueId(), batch -> {
+                session.setBusy(false);
+                if (batch == null) {
+                    Chat.error(player, "That older operation could not be read back: it is forgotten.");
+                    return;
+                }
+                session.getUndo().addLast(batch);
+                if (player.isOnline()) {
+                    step(player, true, times);
+                }
+            });
+            return;
+        }
         if (from.isEmpty()) {
             Chat.error(player, undo ? "Nothing to undo." : "Nothing to redo.");
             return;
@@ -998,9 +1022,7 @@ public final class Engine {
             session.setRunning(null);
             Deque<Batch> to = undo ? session.getRedo() : session.getUndo();
             to.push(batch);
-            while (to.size() > trowel.settings().undoSteps()) {
-                to.removeLast();
-            }
+            trim(session, to);
             Chat.info(player, label + ": ", batch.size() + " blocks");
             Box bounds = batch.bounds();
             trowel.audit().change(player, undo ? "undo" : "redo", batch.label(), batch.stroke(), world,
@@ -1252,5 +1274,10 @@ public final class Engine {
 
     public int undoDepth(Player player) {
         return trowel.session(player).getUndo().size();
+    }
+
+    /** Operations older than the memory history, waiting on disk. */
+    public int diskDepth(Player player) {
+        return trowel.historyDisk().count(player.getUniqueId());
     }
 }

@@ -10,8 +10,11 @@ limits:
   # Blocks placed per tick. Computing happens off the main thread, placing does
   # not: it is spread out so the server never freezes.
   blocks-per-tick: 8192
-  # Undoable operations kept per player.
+  # Undoable operations kept in memory per player.
   undo-steps: 25
+  # Older operations, beyond undo-steps, written to disk (plugins/Trowel/history/) instead of
+  # forgotten: //undo keeps going back through them, even after a restart. 0: none.
+  disk-undo-steps: 200
   # Minutes a player's history, clipboard and selection are kept after they disconnect: they
   # find them again if they come back in time. 0 drops them at once.
   session-keep-minutes: 15

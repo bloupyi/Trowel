@@ -19,6 +19,8 @@ import java.util.Deque;
 @Setter
 public final class Session {
 
+    /** The player, set when the session is made: the history leaving memory goes to their files. */
+    private java.util.UUID owner;
     private boolean busy;
     /** Co-editing: see the selection and cursor of the other builders in the same world (off until asked). */
     private boolean coeditShow;
