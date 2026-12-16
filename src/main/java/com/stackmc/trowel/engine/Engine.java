@@ -64,20 +64,31 @@ public final class Engine {
      * Where operations compute. Bounded: ten builders running heavy operations at once wait their
      * turn instead of taking every core from the server, and two cores stay for the server itself.
      */
-    private final ExecutorService workers;
+    private final java.util.concurrent.ThreadPoolExecutor workers;
     /** Operations handed to {@link #workers} that have not started yet, oldest first. */
     private final Queue<Progress> waiting = new ConcurrentLinkedQueue<>();
 
     public Engine(Trowel trowel) {
         this.trowel = trowel;
         AtomicInteger count = new AtomicInteger();
-        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
-        this.workers = Executors.newFixedThreadPool(threads, task -> {
+        int threads = trowel.settings().threads();
+        this.workers = (java.util.concurrent.ThreadPoolExecutor) Executors.newFixedThreadPool(threads, task -> {
             Thread thread = new Thread(task, "Trowel compute " + count.incrementAndGet());
             thread.setDaemon(true);
             thread.setPriority(Thread.NORM_PRIORITY - 1);
             return thread;
         });
+    }
+
+    /** Applies a new {@code performance.compute-threads} without a restart. */
+    public void threads(int threads) {
+        if (threads > workers.getMaximumPoolSize()) {
+            workers.setMaximumPoolSize(threads);
+            workers.setCorePoolSize(threads);
+        } else {
+            workers.setCorePoolSize(threads);
+            workers.setMaximumPoolSize(threads);
+        }
     }
 
     /** Once the player is free, runs the brush stroke that waited, if any. */
@@ -698,10 +709,10 @@ public final class Engine {
     }
 
     /**
-     * Places the blocks. Every operation goes through one shared line: each tick, the server gives
-     * its block budget ({@code limits.blocks-per-tick}) to all the operations placing, in equal shares,
-     * and lowers it while the server is busy (average tick above 30 ms), down to a tenth past 48 ms.
-     * Several builders placing at once no longer multiply the load.
+     * Places the blocks. Every operation goes through one line: each tick, the block budget
+     * ({@code performance.blocks-per-tick}) goes to all the operations placing, in equal shares
+     * ({@code performance.shared-budget}, else each gets it whole), and shrinks while the server is
+     * behind ({@code performance.lag-slowdown}).
      */
     private void write(Player player, World world, LongArrayList keys, LongFunction<BlockData> wanted,
                        LongFunction<BlockState> tiles, Batch record, String label, Progress progress, Runnable done,
@@ -725,16 +736,24 @@ public final class Engine {
 
     /** The blocks the server may place this tick, all operations together. */
     int budget() {
-        return budget(trowel.settings().blocksPerTick(), Bukkit.getAverageTickTime());
+        com.stackmc.trowel.TrowelSettings s = trowel.settings();
+        if (!s.slowdown()) {
+            return s.blocksPerTick();
+        }
+        return budget(s.blocksPerTick(), Bukkit.getAverageTickTime(), s.slowdownStartMspt(), s.slowdownFullMspt(),
+                s.slowdownMinPercent());
     }
 
-    /** Full budget up to 30 ms a tick, then less and less, a tenth past 48 ms (never below 256). */
-    static int budget(int max, double mspt) {
-        if (mspt <= 30) {
+    /**
+     * Full budget up to {@code start} ms a tick, then less and less, down to {@code minPercent} of it
+     * from {@code full} ms (never below 256 blocks).
+     */
+    static int budget(int max, double mspt, double start, double full, int minPercent) {
+        if (mspt <= start) {
             return max;
         }
-        double t = Math.min(1, (mspt - 30) / 18.0);
-        return Math.max(Math.min(max, 256), (int) (max * (1 - 0.9 * t)));
+        double t = Math.min(1, (mspt - start) / (full - start));
+        return Math.max(Math.min(max, 256), (int) (max * (1 - (1 - minPercent / 100.0) * t)));
     }
 
     private void placeTick() {
@@ -747,7 +766,7 @@ public final class Engine {
         }
         int budget = budget();
         boolean slowed = budget < trowel.settings().blocksPerTick();
-        int share = Math.max(64, budget / placing.size());
+        int share = trowel.settings().sharedBudget() ? Math.max(64, budget / placing.size()) : budget;
         int sharing = placing.size();
         for (Placement p : new java.util.ArrayList<>(placing)) {
             try {

@@ -38,7 +38,9 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
                               int reach, int maxBrushSize, int strokeTicks, Material wandMaterial,
                               boolean axiomEnabled, List<String> axiomPermissions, int axiomProtocolVersion,
                               String axiomUnsupportedVersion, int downloadPort,
-                              String downloadUrl, int diskUndoSteps) {
+                              String downloadUrl, int diskUndoSteps,
+                              int computeThreads, boolean sharedBudget, boolean slowdown, double slowdownStartMspt,
+                              double slowdownFullMspt, int slowdownMinPercent) {
 
     public static TrowelSettings load(JavaPlugin plugin) {
         plugin.saveDefaultConfig();
@@ -47,9 +49,11 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
         Material wand = Material.matchMaterial(yaml.getString("wand.material", "WOODEN_AXE"));
         int hardBlocks = clamp(yaml.getInt("limits.hard-max-blocks", 5_000_000), 64, 50_000_000);
         int hardChunks = clamp(yaml.getInt("limits.hard-max-chunks", 16_384), 1, 65_536);
+        double start = Math.max(1, Math.min(999, yaml.getDouble("performance.lag-slowdown.start-mspt", 30)));
         return new TrowelSettings(
                 clamp(yaml.getInt("limits.max-blocks", 50_000), 64, hardBlocks),
-                clamp(yaml.getInt("limits.blocks-per-tick", 8_192), 64, 200_000),
+                clamp(yaml.isSet("performance.blocks-per-tick") ? yaml.getInt("performance.blocks-per-tick")
+                        : yaml.getInt("limits.blocks-per-tick", 8_192), 64, 200_000),
                 clamp(yaml.getInt("limits.undo-steps", 25), 1, 200),
                 clamp(yaml.getInt("limits.session-keep-minutes", 15), 0, 1440),
                 clamp(yaml.getInt("limits.max-chunks", 1_024), 1, hardChunks),
@@ -66,7 +70,18 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
                 unsupported(yaml.getString("axiom.unsupported-version", "warn")),
                 clamp(yaml.getInt("download.port", 8125), 0, 65535),
                 yaml.getString("download.url", ""),
-                clamp(yaml.getInt("limits.disk-undo-steps", 200), 0, 5000));
+                clamp(yaml.getInt("limits.disk-undo-steps", 200), 0, 5000),
+                clamp(yaml.getInt("performance.compute-threads", 0), 0, 64),
+                yaml.getBoolean("performance.shared-budget", true),
+                yaml.getBoolean("performance.lag-slowdown.enabled", true),
+                start,
+                Math.max(start + 1, Math.min(1000, yaml.getDouble("performance.lag-slowdown.full-mspt", 48))),
+                clamp(yaml.getInt("performance.lag-slowdown.min-percent", 10), 1, 100));
+    }
+
+    /** Compute threads: the configured count, or all cores but two when 0. */
+    public int threads() {
+        return computeThreads > 0 ? computeThreads : Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
     }
 
     /** Raises both limits to {@code hard-max-blocks} and {@code hard-max-chunks}. */

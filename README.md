@@ -38,10 +38,16 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `limits.max-blocks` | 50000 | Blocks a single operation may change |
-| `limits.blocks-per-tick` | 8192 | Blocks placed per tick for the whole server, shared by the running operations; less while the server is behind |
 | `limits.undo-steps` | 25 | Undoable operations kept in memory per player |
 | `limits.disk-undo-steps` | 200 | Older operations kept on disk per player (`history/`), still undoable after a restart, 0: none |
 | `limits.session-keep-minutes` | 15 | Minutes a player's history, clipboard and selection are kept after they disconnect, 0: dropped at once |
+| `performance.compute-threads` | 0 | Threads computing operations, 0: all cores but two (applied on reload) |
+| `performance.blocks-per-tick` | 8192 | Blocks placed per tick (the old `limits.blocks-per-tick` still works) |
+| `performance.shared-budget` | true | Operations placing at once share the budget; false: each gets it whole |
+| `performance.lag-slowdown.enabled` | true | Fewer blocks per tick while the server is behind |
+| `performance.lag-slowdown.start-mspt` | 30 | Tick time (ms) where the slowdown starts |
+| `performance.lag-slowdown.full-mspt` | 48 | Tick time (ms) where it reaches `min-percent` |
+| `performance.lag-slowdown.min-percent` | 10 | Lowest share of the budget kept under lag |
 | `limits.max-chunks` | 1024 | Chunks an operation may read |
 | `limits.hard-max-blocks` | 5000000 | Blocks no permission goes past, bypass included |
 | `limits.hard-max-chunks` | 16384 | Chunks no permission goes past, bypass included |
@@ -750,8 +756,9 @@ the one in hand. A gradient in a brush: pattern `#gradient[##magma][y]`.
 - Nothing is placed **outside the buildable area** set by the host plugin; the number of dropped
   blocks is reported.
 - **Placing is shared**: every running operation places in the same line, the
-  `limits.blocks-per-tick` budget split between them, and the budget shrinks while the server is
-  behind (over 30 ms a tick). The subtitle says when several place at once or when it slowed down.
+  `performance.blocks-per-tick` budget split between them (`shared-budget`), and the budget shrinks
+  while the server is behind (`lag-slowdown`, from 30 ms a tick by default). The subtitle says when
+  several place at once or when it slowed down.
 - **History**: the last `limits.undo-steps` operations stay in memory, older ones go to disk
   (`limits.disk-undo-steps`), and the history of a player who left goes there too: `//undo`
   reads it back, even after a restart. `//history` says how many wait on disk.
