@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class TrowelSettingsTest {
 
     private static final TrowelSettings SETTINGS = new TrowelSettings(50_000, 8_192, 25, 15, 1_024, 5_000_000, 16_384,
+            5_000_000, 50_000_000,
             160, 64, 30, Material.WOODEN_AXE, true, List.of("axiom.default"), 10, "warn", 0, "", 200,
             0, true, true, 30, 48, 10);
 
@@ -58,6 +59,16 @@ class TrowelSettingsTest {
         Permissible bypass = with(Map.of("trowel.bypass.limit", true));
         assertEquals(5_000_000, SETTINGS.maxBlocks(bypass));
         assertEquals(16_384, SETTINGS.maxChunks(bypass));
+        assertEquals(50_000_000, SETTINGS.maxCopyBlocks(bypass));
+    }
+
+    @Test
+    @DisplayName("Copies have their own limit, apart from the block limit")
+    void copyLimit() {
+        assertEquals(5_000_000, SETTINGS.maxCopyBlocks(with(Map.of("trowel.limit.10000", true))));
+        assertEquals(20_000_000, SETTINGS.maxCopyBlocks(with(Map.of("trowel.limit.copy.20000000", true))));
+        assertEquals(50_000_000, SETTINGS.maxCopyBlocks(with(Map.of("trowel.limit.copy.999999999", true))));
+        assertEquals(50_000, SETTINGS.maxBlocks(with(Map.of("trowel.limit.copy.20000000", true))));
     }
 
     @Test

@@ -118,9 +118,9 @@ final class LibraryCommands {
                     if (denied != null) {
                         throw new IllegalArgumentException(denied);
                     }
-                    if (selection.volume() > trowel.settings().maxBlocks(player)) {
+                    if (selection.volume() > trowel.settings().maxCopyBlocks(player)) {
                         throw new IllegalArgumentException("Selection too large: " + selection.volume()
-                                + " blocks, the maximum is " + trowel.settings().maxBlocks(player) + ".");
+                                + " blocks, the maximum is " + trowel.settings().maxCopyBlocks(player) + " to copy.");
                     }
                     org.bukkit.World world = player.getWorld();
                     org.bukkit.block.Block origin = Commands.feet(player);
@@ -287,7 +287,7 @@ final class LibraryCommands {
         }
         Chat.info(player, "Importing ", name + "...");
         SchematicLibrary library = trowel.library();
-        library.read(bytes, trowel.settings().maxBlocks(player), (clipboard, note) -> {
+        library.read(bytes, trowel.settings().maxCopyBlocks(player), (clipboard, note) -> {
             if (note != null) {
                 Chat.hint(player, note);
             }
