@@ -40,7 +40,7 @@ permissions:
     description: "Overwrite or delete anyone's schematics; the only ones who bring files in: //schem upload, //schem import and Axiom's import (axiom.can_import_blocks)"
     default: op
   trowel.bypass.limit:
-    description: "Raise both limits to limits.hard-max-blocks and limits.hard-max-chunks (trowel.limit.<n> and trowel.limit.chunks.<n> set them per group)"
+    description: "Raise the limits to limits.hard-max-blocks, limits.hard-max-chunks and limits.hard-max-copy-blocks (trowel.limit.<n>, trowel.limit.chunks.<n> and trowel.limit.copy.<n> set them per group)"
     default: op
   trowel.axiom:
     description: "Get the Axiom permission (axiom.permission) where Trowel lets you build"

@@ -17,10 +17,16 @@ limits:
   session-keep-minutes: 15
   # Chunks (16x16) an operation may read. trowel.limit.chunks.<n> replaces it.
   max-chunks: 1024
+  # Blocks a copy may read (//copy, //schem save of the selection, schematic import), to save or
+  # download a map. A copy changes nothing and keeps no undo: its limit is its own, not max-blocks.
+  # trowel.limit.copy.<n> replaces it. Reads still respect max-chunks.
+  max-copy-blocks: 5000000
   # Caps no permission goes past, trowel.bypass.limit included: one command must never
   # freeze the server or fill its memory.
   hard-max-blocks: 5000000
   hard-max-chunks: 16384
+  # A copied block takes about 16 bytes of memory: 50,000,000 is ~800 MB while it is held.
+  hard-max-copy-blocks: 50000000
 
 performance:
   # Threads computing operations off the main thread (shapes, noises, erosion...). 0: all the

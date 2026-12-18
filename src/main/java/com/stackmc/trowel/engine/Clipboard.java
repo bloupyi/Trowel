@@ -110,9 +110,12 @@ public final class Clipboard {
     /** Only the blocks the source mask selects, when it is not {@code null} (//gsmask). */
     public static Clipboard copy(EditContext context, Box box, Region shape, com.stackmc.trowel.pattern.Mask source,
                                  UUID world, int originX, int originY, int originZ) {
-        Long2ObjectOpenHashMap<BlockData> cells = new Long2ObjectOpenHashMap<>();
+        // Sized once and with one BlockData per state: a large copy (a whole map) costs ~16 bytes a block.
+        Long2ObjectOpenHashMap<BlockData> cells = new Long2ObjectOpenHashMap<>(
+                shape == null && source == null ? (int) Math.min(box.volume(), 1 << 29) : 16);
         Long2ObjectOpenHashMap<Map<String, String>> params = new Long2ObjectOpenHashMap<>();
         Long2ObjectOpenHashMap<BlockState> tiles = new Long2ObjectOpenHashMap<>();
+        Map<BlockData, BlockData> palette = new java.util.HashMap<>();
         for (int x = box.minX(); x <= box.maxX(); x++) {
             for (int y = box.minY(); y <= box.maxY(); y++) {
                 for (int z = box.minZ(); z <= box.maxZ(); z++) {
@@ -124,7 +127,7 @@ public final class Clipboard {
                     }
                     long relative = Keys.pack(x - originX, y - originY, z - originZ);
                     BlockData data = context.view().get(x, y, z);
-                    cells.put(relative, data);
+                    cells.put(relative, palette.computeIfAbsent(data, d -> d));
                     BlockState tile = context.tileAt(Keys.pack(x, y, z));
                     if (tile != null) {
                         tiles.put(relative, tile);

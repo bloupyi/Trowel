@@ -22,6 +22,8 @@ import java.util.List;
  * @param maxChunks       chunks an operation may read, without a {@code trowel.limit.chunks.<n>}
  * @param hardMaxBlocks   blocks no permission goes past, bypass included
  * @param hardMaxChunks   chunks no permission goes past, bypass included
+ * @param maxCopyBlocks   blocks a copy may read (//copy, //schem save, import), without a {@code trowel.limit.copy.<n>}
+ * @param hardMaxCopyBlocks blocks no permission lets a copy go past, bypass included
  * @param reach           reach of the wand and brushes, in blocks
  * @param maxBrushSize    largest brush radius
  * @param strokeTicks     two brush strokes closer than this are undone together
@@ -34,7 +36,7 @@ import java.util.List;
  * @param diskUndoSteps   older undoable operations kept on disk per player, beyond {@code undoSteps}; 0: none
  */
 public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, int sessionKeepMinutes, int maxChunks,
-                              int hardMaxBlocks, int hardMaxChunks,
+                              int hardMaxBlocks, int hardMaxChunks, int maxCopyBlocks, int hardMaxCopyBlocks,
                               int reach, int maxBrushSize, int strokeTicks, Material wandMaterial,
                               boolean axiomEnabled, List<String> axiomPermissions, int axiomProtocolVersion,
                               String axiomUnsupportedVersion, int downloadPort,
@@ -49,6 +51,7 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
         Material wand = Material.matchMaterial(yaml.getString("wand.material", "WOODEN_AXE"));
         int hardBlocks = clamp(yaml.getInt("limits.hard-max-blocks", 5_000_000), 64, 50_000_000);
         int hardChunks = clamp(yaml.getInt("limits.hard-max-chunks", 16_384), 1, 65_536);
+        int hardCopy = clamp(yaml.getInt("limits.hard-max-copy-blocks", 50_000_000), 64, 500_000_000);
         double start = Math.max(1, Math.min(999, yaml.getDouble("performance.lag-slowdown.start-mspt", 30)));
         return new TrowelSettings(
                 clamp(yaml.getInt("limits.max-blocks", 50_000), 64, hardBlocks),
@@ -59,6 +62,8 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
                 clamp(yaml.getInt("limits.max-chunks", 1_024), 1, hardChunks),
                 hardBlocks,
                 hardChunks,
+                clamp(yaml.getInt("limits.max-copy-blocks", 5_000_000), 64, hardCopy),
+                hardCopy,
                 clamp(yaml.getInt("tools.reach", 160), 8, 512),
                 clamp(yaml.getInt("tools.max-brush-size", 64), 1, 64),
                 clamp(yaml.getInt("tools.stroke-ticks", 30), 0, 400),
@@ -84,16 +89,23 @@ public record TrowelSettings(int maxBlocks, int blocksPerTick, int undoSteps, in
         return computeThreads > 0 ? computeThreads : Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
     }
 
-    /** Raises both limits to {@code hard-max-blocks} and {@code hard-max-chunks}. */
+    /** Raises the limits to {@code hard-max-blocks}, {@code hard-max-chunks} and {@code hard-max-copy-blocks}. */
     public static final String BYPASS_LIMIT = "trowel.bypass.limit";
     /** {@code trowel.limit.200000}: blocks an operation may change. */
     public static final String BLOCK_LIMIT = "trowel.limit.";
     /** {@code trowel.limit.chunks.4096}: chunks an operation may read. */
     public static final String CHUNK_LIMIT = "trowel.limit.chunks.";
+    /** {@code trowel.limit.copy.20000000}: blocks a copy may read. */
+    public static final String COPY_LIMIT = "trowel.limit.copy.";
 
     /** The highest {@code trowel.limit.<n>} granted, else {@code max-blocks}; never past the hard cap. */
     public int maxBlocks(Permissible who) {
         return limit(who, BLOCK_LIMIT, maxBlocks, hardMaxBlocks);
+    }
+
+    /** Copying only reads: it changes nothing and keeps no undo, so its limit is its own, far higher. */
+    public int maxCopyBlocks(Permissible who) {
+        return limit(who, COPY_LIMIT, maxCopyBlocks, hardMaxCopyBlocks);
     }
 
     public int maxChunks(Permissible who) {

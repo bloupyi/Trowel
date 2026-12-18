@@ -51,6 +51,8 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | `limits.max-chunks` | 1024 | Chunks an operation may read |
 | `limits.hard-max-blocks` | 5000000 | Blocks no permission goes past, bypass included |
 | `limits.hard-max-chunks` | 16384 | Chunks no permission goes past, bypass included |
+| `limits.max-copy-blocks` | 5000000 | Blocks a copy may read (`//copy`, `//schem save`, import), apart from `max-blocks` |
+| `limits.hard-max-copy-blocks` | 50000000 | Blocks no permission lets a copy go past, bypass included (~16 bytes each in memory) |
 | `tools.reach` | 160 | Reach of the wand and brushes, in blocks |
 | `tools.max-brush-size` | 64 | Largest brush radius |
 | `tools.stroke-ticks` | 30 | Brush strokes closer than this are undone together |
@@ -70,13 +72,14 @@ in BlurpWorld. To build against a published Paper instead: `./gradlew build -Ppa
 | `trowel.library.admin` | op | Overwrite or delete anyone's schematics; bring files in: `//schem upload`, `//schem import` and Axiom's import (see [the schematic library](#the-schematic-library)) |
 | `trowel.limit.<n>` | - | Blocks an operation may change, e.g. `trowel.limit.200000`, instead of `limits.max-blocks` (highest granted wins, can also lower it) |
 | `trowel.limit.chunks.<n>` | - | Chunks an operation may read, instead of `limits.max-chunks` |
-| `trowel.bypass.limit` | op | Both limits at the hard caps |
+| `trowel.limit.copy.<n>` | - | Blocks a copy may read, instead of `limits.max-copy-blocks` |
+| `trowel.bypass.limit` | op | All limits at the hard caps |
 | `trowel.reload` | op | `/trowel reload` (also from the console), and `/trowel limits <player>` |
 | `trowel.axiom` | everyone | Get the Axiom permission (`axiom.permission`) where Trowel lets you build |
 | `axiom.*`, `axiomadmin.bypass_region_checks` | | Axiom's own permissions, unchanged from AxiomPaper |
 
-`/trowel limits` shows your effective limits. No permission goes past `limits.hard-max-blocks`
-and `limits.hard-max-chunks`. `/trowel reload` reads `config.yml` again (limits, tools, wand,
+`/trowel limits` shows your effective limits. No permission goes past `limits.hard-max-blocks`,
+`limits.hard-max-chunks` and `limits.hard-max-copy-blocks`. `/trowel reload` reads `config.yml` again (limits, tools, wand,
 `axiom.permission`, download port and address) without a restart; `axiom.enabled`,
 `axiom.protocol-version` and `axiom.unsupported-version` need one, and `axiom/config.yml` is only
 read at startup. Reloading restarts the download server, so the links already given stop working.

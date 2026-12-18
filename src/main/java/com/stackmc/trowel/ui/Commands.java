@@ -758,9 +758,11 @@ public final class Commands {
             }
             TrowelSettings s = trowel.settings();
             Chat.info(p, "Limits of " + who.getName() + ": ", String.format(Locale.ROOT,
-                    "%,d blocks, %,d chunks per operation", s.maxBlocks(who), s.maxChunks(who)));
-            Chat.info(p, String.format(Locale.ROOT, "Default %,d blocks, %,d chunks; hard cap %,d blocks, %,d chunks.",
-                    s.maxBlocks(), s.maxChunks(), s.hardMaxBlocks(), s.hardMaxChunks()));
+                    "%,d blocks, %,d chunks per operation, %,d blocks per copy", s.maxBlocks(who), s.maxChunks(who),
+                    s.maxCopyBlocks(who)));
+            Chat.info(p, String.format(Locale.ROOT, "Default %,d blocks, %,d chunks, %,d per copy; hard cap %,d blocks, "
+                    + "%,d chunks, %,d per copy.", s.maxBlocks(), s.maxChunks(), s.maxCopyBlocks(), s.hardMaxBlocks(),
+                    s.hardMaxChunks(), s.hardMaxCopyBlocks()));
         }, (p, a) -> a.length == 1 && p.hasPermission(RELOAD_PERMISSION)
                 ? filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), a[0]) : List.of());
         new AdvancedCommands(trowel, this).define();
@@ -1178,9 +1180,11 @@ public final class Commands {
     private void copy(Player player, boolean cut, boolean entities) {
         Box box = selection(player);
         Region shape = trowel.session(player).region(player.getWorld());
-        if (box.volume() > trowel.settings().maxBlocks(player)) {
+        // A cut changes blocks, a copy only reads them.
+        int max = cut ? trowel.settings().maxBlocks(player) : trowel.settings().maxCopyBlocks(player);
+        if (box.volume() > max) {
             throw new IllegalArgumentException("Selection too large: " + box.volume() + " blocks, the maximum is "
-                    + trowel.settings().maxBlocks(player) + ".");
+                    + max + (cut ? "." : " to copy."));
         }
         World world = player.getWorld();
         Block origin = feet(player);
