@@ -202,16 +202,23 @@ public final class SpongeSchematic {
         for (int i = 0; i < palette.size(); i++) {
             remap[i] = ids.computeIfAbsent(palette.get(i), k -> ids.size());
         }
-        int[] grid = new int[width * height * length];
-        Map<Long, String> stateAt = new HashMap<>();
+        long volume = (long) width * height * length;
+        if (volume > Integer.MAX_VALUE - 8) {
+            throw new IOException("too large for a .schem (" + volume + " blocks in its box), download it as raw");
+        }
+        int[] grid = new int[(int) volume];
+        // Which cells hold a block, for the block entities: a bit each, not a map entry each.
+        java.util.BitSet filled = new java.util.BitSet((int) volume);
         int[] c = raw.cells();
         for (int i = 0; i < c.length; i += 4) {
             int x = c[i] - b.minX();
             int y = c[i + 1] - b.minY();
             int z = c[i + 2] - b.minZ();
-            grid[x + z * width + y * width * length] = remap[c[i + 3]];
-            stateAt.put(Keys.pack(c[i], c[i + 1], c[i + 2]), palette.get(c[i + 3]));
+            int at = x + z * width + y * width * length;
+            grid[at] = remap[c[i + 3]];
+            filled.set(at);
         }
+        List<String> byId = new ArrayList<>(ids.keySet());
         ByteArrayOutputStream varints = new ByteArrayOutputStream(grid.length);
         for (int value : grid) {
             while ((value & ~0x7F) != 0) {
@@ -226,10 +233,14 @@ public final class SpongeSchematic {
         List<Object> tiles = new ArrayList<>();
         for (Map.Entry<long[], byte[]> tile : raw.tiles().entrySet()) {
             long[] p = tile.getKey();
-            String state = stateAt.get(Keys.pack((int) p[0], (int) p[1], (int) p[2]));
-            if (state == null) {
+            if (!b.contains((int) p[0], (int) p[1], (int) p[2])) {
                 continue;
             }
+            int at = (int) (p[0] - b.minX()) + (int) (p[2] - b.minZ()) * width + (int) (p[1] - b.minY()) * width * length;
+            if (!filled.get(at)) {
+                continue;
+            }
+            String state = byId.get(grid[at]);
             Map<String, Object> nbt = TileNbt.toBlock(tile.getValue(), state);
             String id = (String) nbt.remove("id");
             Map<String, Object> entry = new LinkedHashMap<>();
