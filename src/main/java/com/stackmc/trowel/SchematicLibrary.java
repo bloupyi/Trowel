@@ -191,43 +191,73 @@ public final class SchematicLibrary {
             }
         }
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            Box b = clipboard.bounds();
-            Map<String, Integer> palette = new LinkedHashMap<>();
-            Long2ObjectMap<BlockData> cells = clipboard.cells();
-            int[] packed = new int[cells.size() * 4];
-            int i = 0;
-            int solid = 0;
-            for (Long2ObjectMap.Entry<BlockData> cell : cells.long2ObjectEntrySet()) {
-                long k = cell.getLongKey();
-                String state = cell.getValue().getAsString();
-                Integer id = palette.computeIfAbsent(state, s -> palette.size());
-                packed[i++] = Keys.x(k);
-                packed[i++] = Keys.y(k);
-                packed[i++] = Keys.z(k);
-                packed[i++] = id;
-                if (!cell.getValue().getMaterial().isAir()) {
-                    solid++;
-                }
-            }
-            Entry entry = new Entry(key, author, authorName, System.currentTimeMillis(), b.width(), b.height(),
-                    b.depth(), solid, shared, thumbnail(clipboard));
-            String error = null;
             try {
-                write(new File(folder, key + ".tsch"), b, new ArrayList<>(palette.keySet()), packed,
-                        new HashMap<>(clipboard.params()), tiles, clipboard.entities());
-            } catch (IOException e) {
+                store(key, author, authorName, shared, clipboard, tiles, done);
+            } catch (Throwable e) {
                 plugin.getLogger().log(Level.WARNING, "Could not save schematic " + key, e);
-                error = "could not write (" + e.getMessage() + ").";
+                String reason = reason(e, "could not write");
+                Bukkit.getScheduler().runTask(plugin, () -> done.accept(reason));
             }
-            String result = error;
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                if (result == null) {
-                    index.put(key, entry);
-                    saveIndex();
-                }
-                done.accept(result);
-            });
         });
+    }
+
+    /** The writing part of {@link #save}, off the main thread. */
+    private void store(String key, UUID author, String authorName, boolean shared, Clipboard clipboard,
+                       Map<Long, byte[]> tiles, Consumer<String> done) {
+        Box b = clipboard.bounds();
+        // By block data, not by its text: building a string for each of millions of blocks is slow.
+        Map<BlockData, Integer> ids = new HashMap<>();
+        List<String> palette = new ArrayList<>();
+        Long2ObjectMap<BlockData> cells = clipboard.cells();
+        int[] packed = new int[cells.size() * 4];
+        int i = 0;
+        int solid = 0;
+        for (Long2ObjectMap.Entry<BlockData> cell : cells.long2ObjectEntrySet()) {
+            long k = cell.getLongKey();
+            Integer id = ids.get(cell.getValue());
+            if (id == null) {
+                id = palette.size();
+                ids.put(cell.getValue(), id);
+                palette.add(cell.getValue().getAsString());
+            }
+            packed[i++] = Keys.x(k);
+            packed[i++] = Keys.y(k);
+            packed[i++] = Keys.z(k);
+            packed[i++] = id;
+            if (!cell.getValue().getMaterial().isAir()) {
+                solid++;
+            }
+        }
+        Entry entry = new Entry(key, author, authorName, System.currentTimeMillis(), b.width(), b.height(),
+                b.depth(), solid, shared, thumbnail(clipboard));
+        String error = null;
+        try {
+            write(new File(folder, key + ".tsch"), b, palette, packed,
+                    new HashMap<>(clipboard.params()), tiles, clipboard.entities());
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.WARNING, "Could not save schematic " + key, e);
+            error = "could not write (" + e.getMessage() + ").";
+        }
+        String result = error;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (result == null) {
+                index.put(key, entry);
+                saveIndex();
+            }
+            done.accept(result);
+        });
+    }
+
+    /** Why reading or writing a schematic failed, for the player. */
+    private String reason(Throwable e, String what) {
+        if (e instanceof OutOfMemoryError) {
+            plugin.getLogger().warning("Not enough memory for a schematic: raise the server's -Xmx, or use smaller ones.");
+            return "not enough memory on the server for a schematic this large (raise -Xmx, or split it).";
+        }
+        if (!(e instanceof IOException)) {
+            plugin.getLogger().log(Level.WARNING, "Schematic: " + what, e);
+        }
+        return what + " (" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + ").";
     }
 
     /** A block's own data (sign text, chest content...) as the bytes of an item carrying it, or {@code null}. */
@@ -329,12 +359,19 @@ public final class SchematicLibrary {
             Raw raw;
             try {
                 raw = read(file);
-            } catch (IOException e) {
-                Bukkit.getScheduler().runTask(plugin, () -> failed.accept("could not read (" + e.getMessage() + ")."));
+            } catch (Throwable e) {
+                String reason = reason(e, "could not read");
+                Bukkit.getScheduler().runTask(plugin, () -> failed.accept(reason));
                 return;
             }
             Bukkit.getScheduler().runTask(plugin, () -> {
-                Built built = build(raw);
+                Built built;
+                try {
+                    built = build(raw);
+                } catch (Throwable e) {
+                    failed.accept(reason(e, "could not read"));
+                    return;
+                }
                 if (built.unknown() > 0) {
                     failed.accept(built.unknown() + " block(s) of this schematic do not exist in this version: "
                             + "replaced by air.");
@@ -366,8 +403,10 @@ public final class SchematicLibrary {
                             entry.createdAt());
                 };
                 Bukkit.getScheduler().runTask(plugin, () -> done.accept(bytes));
-            } catch (IOException | RuntimeException e) {
-                Bukkit.getScheduler().runTask(plugin, () -> failed.accept("could not read (" + e.getMessage() + ")."));
+            } catch (Throwable e) {
+                // Whatever happens, failed runs: it frees the player's "download being prepared".
+                String reason = reason(e, "could not convert");
+                Bukkit.getScheduler().runTask(plugin, () -> failed.accept(reason));
             }
         });
     }
@@ -487,12 +526,12 @@ public final class SchematicLibrary {
     private static Built build(Raw raw) {
         List<BlockData> states = new ArrayList<>();
         BlockData air = Material.AIR.createBlockData();
-        java.util.Set<Integer> unknownIds = new java.util.HashSet<>();
+        boolean[] unknownIds = new boolean[raw.palette().size()];
         for (String state : raw.palette()) {
             try {
                 states.add(Bukkit.createBlockData(state));
             } catch (IllegalArgumentException e) {
-                unknownIds.add(states.size());
+                unknownIds[states.size()] = true;
                 states.add(air);
             }
         }
@@ -501,7 +540,7 @@ public final class SchematicLibrary {
         int[] c = raw.cells();
         for (int i = 0; i < c.length; i += 4) {
             cells.put(Keys.pack(c[i], c[i + 1], c[i + 2]), states.get(c[i + 3]));
-            if (unknownIds.contains(c[i + 3])) {
+            if (unknownIds[c[i + 3]]) {
                 unknown++;
             }
         }
@@ -531,13 +570,19 @@ public final class SchematicLibrary {
             Object read;
             try {
                 read = parse(bytes, maxVolume);
-            } catch (IOException | RuntimeException e) {
-                String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                Bukkit.getScheduler().runTask(plugin, () -> failed.accept("could not read the file (" + reason + ")."));
+            } catch (Throwable e) {
+                String reason = reason(e, "could not read the file");
+                Bukkit.getScheduler().runTask(plugin, () -> failed.accept(reason));
                 return;
             }
             Bukkit.getScheduler().runTask(plugin, () -> {
-                Built built = read instanceof Raw raw ? build(raw) : build((SpongeSchematic.Imported) read);
+                Built built;
+                try {
+                    built = read instanceof Raw raw ? build(raw) : build((SpongeSchematic.Imported) read);
+                } catch (Throwable e) {
+                    failed.accept(reason(e, "could not read the file"));
+                    return;
+                }
                 done.accept(built.clipboard(), built.unknown() == 0 ? null : built.unknown()
                         + " block(s) do not exist in this version: replaced by air.");
             });

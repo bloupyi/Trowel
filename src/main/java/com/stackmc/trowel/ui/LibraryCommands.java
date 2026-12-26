@@ -9,6 +9,7 @@ import com.stackmc.trowel.api.Box;
 import com.stackmc.trowel.brush.BrushSettings;
 import com.stackmc.trowel.engine.Batch;
 import com.stackmc.trowel.engine.Clipboard;
+import com.stackmc.trowel.engine.Engine;
 import com.stackmc.trowel.engine.EntityCopy;
 import com.stackmc.trowel.engine.Progress;
 import com.stackmc.trowel.pattern.Masks;
@@ -19,6 +20,7 @@ import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -101,16 +103,19 @@ final class LibraryCommands {
                 }
                 boolean shared = !Commands.flags(args).contains("p");
                 boolean entities = Commands.flags(args).contains("e");
-                java.util.function.Consumer<Clipboard> store = clipboard -> library.save(player.getUniqueId(),
-                        player.getName(), admin, name, clipboard, shared, error -> {
-                            if (error != null) {
-                                Chat.error(player, "Saving: " + error);
-                                return;
-                            }
-                            Chat.info(player, "Schematic saved: ", name + " " + clipboard.size()
-                                    + (shared ? " (shared)" : " (private)"));
-                            info(player, library.find(name));
-                        });
+                java.util.function.Consumer<Clipboard> store = clipboard -> {
+                    BukkitTask shown = waiting(player, "Saving " + name);
+                    library.save(player.getUniqueId(), player.getName(), admin, name, clipboard, shared, error -> {
+                        shown.cancel();
+                        if (error != null) {
+                            Chat.error(player, "Saving: " + error);
+                            return;
+                        }
+                        Chat.info(player, "Schematic saved: ", name + " " + clipboard.size()
+                                + (shared ? " (shared)" : " (private)"));
+                        info(player, library.find(name));
+                    });
+                };
                 Box selection = trowel.selection(player);
                 if (selection != null && !Commands.flags(args).contains("c")) {
                     // Saving the selection reads the world: only where the player may build.
@@ -149,11 +154,16 @@ final class LibraryCommands {
                     throw new IllegalArgumentException("Unknown schematic: " + name + ". //schem list for the library.");
                 }
                 Chat.info(player, "Loading ", entry.name() + "...");
+                BukkitTask shown = waiting(player, "Loading " + entry.name());
                 library.load(entry.name(), clipboard -> {
+                    shown.cancel();
                     trowel.session(player).takeClipboard(clipboard);
                     Chat.info(player, "Clipboard: ", entry.name() + " (" + clipboard.size() + ")");
                     Chat.hint(player, "//paste to place it, //rotate and //flip to turn it.");
-                }, error -> Chat.error(player, "Loading: " + error));
+                }, error -> {
+                    shown.cancel();
+                    Chat.error(player, "Loading: " + error);
+                });
             }
             case "info" -> {
                 SchematicLibrary.Entry entry = library.find(Commands.need(plain, 1, "//schem info <name>"));
@@ -180,7 +190,9 @@ final class LibraryCommands {
                 if (!exporting.add(player.getUniqueId())) {
                     throw new IllegalArgumentException("A download is already being prepared.");
                 }
+                BukkitTask shown = waiting(player, "Download: preparing " + entry.name());
                 library.export(entry.name(), format, Bukkit.getUnsafe().getDataVersion(), bytes -> {
+                    shown.cancel();
                     exporting.remove(player.getUniqueId());
                     String file = entry.name() + format.extension;
                     String url = trowel.downloads().offer(player.getUniqueId(), file, bytes);
@@ -193,6 +205,7 @@ final class LibraryCommands {
                         case RAW -> "Trowel's own format (.tsch), markers included.";
                     } + " The link works " + SchematicDownloads.LIFETIME_MINUTES + " min.");
                 }, error -> {
+                    shown.cancel();
                     exporting.remove(player.getUniqueId());
                     Chat.error(player, "Download: " + error);
                 });
@@ -287,11 +300,13 @@ final class LibraryCommands {
         }
         Chat.info(player, "Importing ", name + "...");
         SchematicLibrary library = trowel.library();
+        BukkitTask shown = waiting(player, "Importing " + name);
         library.read(bytes, trowel.settings().maxCopyBlocks(player), (clipboard, note) -> {
             if (note != null) {
                 Chat.hint(player, note);
             }
             library.save(player.getUniqueId(), player.getName(), admin, name, clipboard, shared, error -> {
+                shown.cancel();
                 if (error != null) {
                     Chat.error(player, "Import: " + error);
                     return;
@@ -301,7 +316,24 @@ final class LibraryCommands {
                 Chat.info(player, "Imported: ", name + " " + clipboard.size() + entities + " (also in your clipboard)");
                 info(player, library.find(name));
             });
-        }, error -> Chat.error(player, "Import: " + error));
+        }, error -> {
+            shown.cancel();
+            Chat.error(player, "Import: " + error);
+        });
+    }
+
+    /**
+     * A subtitle with the time spent, for the steps that run off the main thread without a known
+     * total (writing, reading, converting a schematic), until the returned task is cancelled.
+     */
+    private BukkitTask waiting(Player player, String label) {
+        long started = System.nanoTime();
+        return Bukkit.getScheduler().runTaskTimer(trowel.plugin(), () -> {
+            if (player.isOnline()) {
+                Engine.subtitle(player, String.format(Locale.ROOT, "%s... (%.0f s)", label,
+                        (System.nanoTime() - started) / 1e9), NamedTextColor.AQUA, 25);
+            }
+        }, 4L, 10L);
     }
 
     private void list(Player player, String query) {

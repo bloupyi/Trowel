@@ -276,7 +276,7 @@ public final class Engine {
     }
 
     /** A subtitle alone: the empty title does not hide the screen. */
-    static void subtitle(Player player, String text, NamedTextColor color, int stay) {
+    public static void subtitle(Player player, String text, NamedTextColor color, int stay) {
         player.showTitle(Title.title(Component.empty(), Component.text(text, color), 0, stay, 6));
     }
 
