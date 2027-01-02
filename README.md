@@ -377,7 +377,8 @@ The spline is the most powerful tool: a **shape swept along points**.
 
 **1. Place the points**: `//point` on the aimed block (or sneak + left click with the wand).
 Without points, the spline follows the polygon selection (`//poly`) as a closed loop, through each point
-at its height; without a polygon either, it goes from corner 1 to corner 2.
+at its height; with a convex selection (`//sel convex`) it goes through the convex points in the order they
+were placed; without any of these, it goes from corner 1 to corner 2.
 
 | Command | Effect |
 |---------|--------|

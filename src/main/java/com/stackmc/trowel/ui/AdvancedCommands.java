@@ -306,7 +306,7 @@ final class AdvancedCommands {
         };
     }
 
-    /** The spline points in this world; failing that, the polygon (//poly); failing that, both corners. */
+    /** The spline points in this world; failing that, the polygon (//poly), the convex points (//sel convex) or both corners. */
     private List<double[]> splinePoints(Player player) {
         Session session = trowel.session(player);
         List<double[]> points = new ArrayList<>();
@@ -325,6 +325,14 @@ final class AdvancedCommands {
             }
             return points;
         }
+        // the box of a convex selection is only its bounds: its diagonal is not the path
+        if (session.convex(player.getWorld()) && session.getConvexPoints().size() >= 2) {
+            points.clear();
+            for (Location point : session.getConvexPoints()) {
+                points.add(new double[]{point.getBlockX() + 0.5, point.getBlockY() + 0.5, point.getBlockZ() + 0.5});
+            }
+            return points;
+        }
         Location a = session.getPos1();
         Location b = session.getPos2();
         if (a != null && b != null && player.getWorld().equals(a.getWorld()) && player.getWorld().equals(b.getWorld())) {
@@ -332,7 +340,7 @@ final class AdvancedCommands {
                     new double[]{b.getBlockX() + 0.5, b.getBlockY() + 0.5, b.getBlockZ() + 0.5});
         }
         throw new IllegalArgumentException("Place at least two points (//point on aimed blocks, or sneak + left "
-                + "click with the wand), a polygon (//poly), or both corners of a selection for a straight line.");
+                + "click with the wand), a polygon (//poly), convex points (//sel convex), or both corners of a selection for a straight line.");
     }
 
     private void splineHelp(Player player, String shape) {
